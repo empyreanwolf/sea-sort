@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0b4f7a">
+<title>Sea Sort</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🐠</text></svg>">
+</head>
+<body>
+<header>
+  <button id="btnLevels" class="icon" aria-label="Levels">☰</button>
+  <div class="title"><span id="lvlName">Level 1</span><small id="lvlRule"></small></div>
+  <button id="btnRestart" class="icon" aria-label="Restart">↻</button>
+</header>
+
+<section id="pocketBar">
+  <div class="label">Pockets</div>
+  <div id="pockets"></div>
+</section>
+
+<main id="board"></main>
+
+<footer>
+  <button id="btnUndo">↶ Undo <span id="undoLeft"></span></button>
+  <div id="moves">Moves 0</div>
+</footer>
+
+<div id="overlay" hidden>
+  <div class="card">
+    <div id="ovEmoji" class="big"></div>
+    <h2 id="ovTitle"></h2>
+    <p id="ovText"></p>
+    <div id="ovBtns"></div>
+  </div>
+</div>
+
+<div id="levelPicker" hidden>
+  <div class="card">
+    <h2>Levels</h2>
+    <div id="levelGrid"></div>
+    <button id="btnClosePicker" class="secondary">Close</button>
+  </div>
+</div>
+
+<div id="toast"></div>
+<script type="module" src="game.js"></script>
+</body>
+</html>
