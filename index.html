@@ -12,9 +12,10 @@
 <header>
   <button id="btnLevels" class="icon" aria-label="Levels">☰</button>
   <div class="title"><span id="lvlName">Level 1</span><small id="lvlRule"></small></div>
-  <button id="btnRestart" class="icon" aria-label="Restart">↻</button>
+  <div class="right"><button id="btnSound" class="icon" aria-label="Sound">🔊</button><button id="btnRestart" class="icon" aria-label="Restart">↻</button></div>
 </header>
 
+<div id="progressWrap"><div id="progress"></div></div>
 <section id="pocketBar">
   <div class="label">Pockets</div>
   <div id="pockets"></div>
@@ -45,6 +46,8 @@
 </div>
 
 <div id="toast"></div>
+<canvas id="fx"></canvas>
+<div id="sea" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
 <script type="module" src="game.js"></script>
 </body>
 </html>

@@ -3,32 +3,31 @@ export const LEVELS = [
  {
   "n": 1,
   "cols": [
-   "aca",
-   "cbb",
-   "acb",
-   ""
+   "cacc",
+   "cbba",
+   "baba"
   ],
-  "pockets": 3,
-  "pocketReturn": true,
-  "reveal": 99,
-  "per": 3,
-  "cap": 4,
-  "par": 6
- },
- {
-  "n": 2,
-  "cols": [
-   "bbaa",
-   "acba",
-   "bccc",
-   ""
-  ],
-  "pockets": 3,
+  "pockets": 2,
   "pocketReturn": true,
   "reveal": 99,
   "per": 4,
   "cap": 5,
-  "par": 7
+  "par": 14
+ },
+ {
+  "n": 2,
+  "cols": [
+   "bacd",
+   "bdaa",
+   "accb",
+   "bcdd"
+  ],
+  "pockets": 2,
+  "pocketReturn": true,
+  "reveal": 99,
+  "per": 4,
+  "cap": 5,
+  "par": 14
  },
  {
   "n": 3,
@@ -36,228 +35,232 @@ export const LEVELS = [
    "cbbb",
    "aada",
    "dccd",
-   "dcab",
-   ""
+   "dcab"
   ],
-  "pockets": 3,
+  "pockets": 2,
   "pocketReturn": true,
-  "reveal": 99,
+  "reveal": 2,
   "per": 4,
   "cap": 5,
-  "par": 9
+  "par": 26
  },
  {
   "n": 4,
   "cols": [
-   "dadd",
-   "bacb",
-   "accd",
-   "cbba"
+   "ebeb",
+   "edca",
+   "bbde",
+   "adca",
+   "dcca"
   ],
-  "pockets": 3,
+  "pockets": 2,
   "pocketReturn": true,
   "reveal": 2,
   "per": 4,
   "cap": 5,
-  "par": 20
+  "par": 35
  },
  {
   "n": 5,
   "cols": [
-   "eaab",
-   "eeda",
-   "ebbd",
-   "cacc",
-   "cbdd",
-   ""
+   "abdca",
+   "eabee",
+   "edabc",
+   "becad",
+   "ccbdd"
   ],
-  "pockets": 3,
+  "pockets": 2,
   "pocketReturn": true,
-  "reveal": 2,
-  "per": 4,
-  "cap": 5,
-  "par": 14
+  "reveal": 1,
+  "per": 5,
+  "cap": 6,
+  "par": 43
  },
  {
   "n": 6,
   "cols": [
-   "bcca",
-   "ecbd",
-   "eacd",
-   "bedd",
-   "eaab"
+   "cdff",
+   "bddb",
+   "ceec",
+   "fafe",
+   "cade",
+   "baab"
   ],
-  "pockets": 3,
+  "pockets": 2,
   "pocketReturn": true,
-  "reveal": 2,
+  "reveal": 1,
   "per": 4,
   "cap": 5,
-  "par": 40
+  "par": 24
  },
  {
   "n": 7,
   "cols": [
-   "ebccd",
-   "aaabd",
-   "cbbcd",
-   "edbad",
-   "aeece",
-   ""
+   "abdee",
+   "cdbca",
+   "adacb",
+   "dfcdf",
+   "febae",
+   "bffce"
   ],
-  "pockets": 3,
+  "pockets": 2,
   "pocketReturn": true,
-  "reveal": 2,
+  "reveal": 1,
   "per": 5,
   "cap": 6,
-  "par": 18
+  "par": 57
  },
  {
   "n": 8,
   "cols": [
-   "eafdb",
-   "feeaf",
-   "bcdfa",
-   "adbcb",
-   "fcabe",
-   "cddec",
-   ""
+   "cfbbe",
+   "bfcga",
+   "fdfde",
+   "cgage",
+   "adbgc",
+   "agabe",
+   "ddefc"
   ],
-  "pockets": 3,
+  "pockets": 2,
   "pocketReturn": true,
-  "reveal": 2,
+  "reveal": 1,
   "per": 5,
   "cap": 6,
-  "par": 24
+  "par": 76
  },
  {
   "n": 9,
   "cols": [
-   "bccef",
-   "cefbf",
-   "aacda",
-   "ebfbd",
-   "cdeea",
-   "bdfda"
+   "eccdf",
+   "eeaac",
+   "gbdbg",
+   "baedg",
+   "ccfbg",
+   "defgf",
+   "fbdaa"
   ],
-  "pockets": 3,
-  "pocketReturn": true,
+  "pockets": 2,
+  "pocketReturn": false,
   "reveal": 1,
   "per": 5,
   "cap": 6,
-  "par": 38
+  "par": 40
  },
  {
   "n": 10,
   "cols": [
-   "aafbf",
-   "beedf",
-   "cefce",
-   "dbcad",
-   "aadce",
-   "bfbcd",
-   ""
+   "hhegb",
+   "ddgcb",
+   "gbgaf",
+   "fcaag",
+   "ehefd",
+   "ecdaf",
+   "bahcf",
+   "bhcde"
   ],
   "pockets": 2,
   "pocketReturn": false,
-  "reveal": 2,
+  "reveal": 1,
   "per": 5,
   "cap": 6,
-  "par": 27
+  "par": 46
  },
  {
   "n": 11,
   "cols": [
-   "bcgda",
-   "bggea",
-   "afcgd",
-   "caffe",
-   "febdg",
-   "dbccf",
-   "deaeb",
-   ""
+   "gbbaf",
+   "cgdda",
+   "fhfaa",
+   "eedcc",
+   "cadhf",
+   "ghchh",
+   "ebgdg",
+   "eebfb"
   ],
-  "pockets": 3,
-  "pocketReturn": false,
+  "pockets": 1,
+  "pocketReturn": true,
   "reveal": 1,
   "per": 5,
   "cap": 6,
-  "par": 27
+  "par": 51
  },
  {
   "n": 12,
   "cols": [
-   "bedgf",
-   "dbdeg",
-   "ebcdg",
-   "affea",
-   "aafcc",
-   "fcbba",
-   "gdceg"
+   "hccbbg",
+   "efgcbd",
+   "fdegag",
+   "ahaffe",
+   "ddfebh",
+   "dfaeha",
+   "ccbdbe",
+   "hgchag"
   ],
-  "pockets": 3,
+  "pockets": 2,
   "pocketReturn": false,
   "reveal": 1,
-  "per": 5,
-  "cap": 6,
-  "par": 112
+  "per": 6,
+  "cap": 7,
+  "par": 57
  },
  {
   "n": 13,
   "cols": [
-   "ddgage",
-   "fgbbga",
-   "edacfa",
-   "cbcbde",
-   "cggebf",
-   "fdeead",
-   "fbafcc",
-   ""
+   "ebdbh",
+   "gihec",
+   "dcehg",
+   "beaii",
+   "adcii",
+   "gfdfg",
+   "bbhae",
+   "ffafh",
+   "cagcd"
   ],
   "pockets": 2,
   "pocketReturn": false,
   "reveal": 1,
-  "per": 6,
-  "cap": 7,
-  "par": 41
+  "per": 5,
+  "cap": 6,
+  "par": 50
  },
  {
   "n": 14,
   "cols": [
-   "chaaeg",
-   "aahgeh",
-   "egbbfb",
-   "gdbdcd",
-   "dbabdh",
-   "fccdac",
-   "efcgfh",
-   "gefefh",
-   ""
-  ],
-  "pockets": 3,
-  "pocketReturn": false,
-  "reveal": 1,
-  "per": 6,
-  "cap": 7,
-  "par": 44
- },
- {
-  "n": 15,
-  "cols": [
-   "cbbffd",
-   "gdeege",
-   "dchebc",
-   "bffdae",
-   "dhcagg",
-   "cagaab",
-   "cafbhf",
-   "ghhdhe",
-   ""
+   "abedaf",
+   "adgaci",
+   "cdfdeb",
+   "hbccgh",
+   "iebeie",
+   "hbabdh",
+   "gicead",
+   "fgchgf",
+   "higffi"
   ],
   "pockets": 2,
   "pocketReturn": false,
   "reveal": 1,
   "per": 6,
   "cap": 7,
-  "par": 48
+  "par": 64
+ },
+ {
+  "n": 15,
+  "cols": [
+   "ffacbc",
+   "gdcfeg",
+   "fhidih",
+   "edcicg",
+   "bgbeaf",
+   "eidahf",
+   "cbhaab",
+   "iagbeg",
+   "hhddie"
+  ],
+  "pockets": 1,
+  "pocketReturn": true,
+  "reveal": 1,
+  "per": 6,
+  "cap": 7,
+  "par": 64
  }
 ];

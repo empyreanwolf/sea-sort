@@ -60,12 +60,18 @@ export function applyMove(s, m, lv) {
     cols[m.to.i].push(pockets[m.from.i]);
     pockets[m.from.i] = null;
   }
+  // a finished creature set clears off the board
+  const d = cols[m.to.k === 'c' ? m.to.i : -1];
+  if (d && isComplete(d, lv)) d.length = 0;
   return { cols, pockets };
 }
 
-export function isWon(s, lv) {
-  if (s.pockets.some(p => p != null)) return false;
-  return s.cols.every(c => !c.length || (c.length === lv.per && c.every(t => t === c[0])));
+export function isComplete(col, lv) {
+  return col.length === lv.per && col.every(t => t === col[0]);
+}
+
+export function isWon(s) {
+  return s.pockets.every(p => p == null) && s.cols.every(c => !c.length);
 }
 
 export function key(s) {

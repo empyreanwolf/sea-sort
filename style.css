@@ -31,7 +31,7 @@ header { display: flex; align-items: center; justify-content: space-between; pad
 .pocket.sel .tile { transform: translateY(-6px); box-shadow: 0 6px 0 rgba(0,0,0,.25), 0 0 0 3px #ffd34d; }
 
 #board {
-  flex: 1; display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+  flex: 1; display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 74px)); justify-content: center;
   gap: 5px; align-items: end; padding-bottom: 8px; min-height: 0;
 }
 .col {
@@ -72,3 +72,42 @@ footer { display: flex; align-items: center; justify-content: space-between; pad
 
 #toast { position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); background: rgba(0,0,0,.75); padding: 8px 14px; border-radius: 20px; font-size: 14px; opacity: 0; transition: .2s; pointer-events: none; }
 #toast.show { opacity: 1; }
+
+/* ---------- v2: art, effects ---------- */
+body { background: linear-gradient(180deg, #0a3d66 0%, #0d6e9c 50%, #20a8c4 85%, #e9d39a 100%); }
+header .right { display: flex; gap: 8px; }
+header .icon { width: 40px; height: 40px; font-size: 19px; }
+.tile svg { width: 86%; height: 86%; display: block; pointer-events: none; }
+.tile { overflow: hidden; border: 2px solid rgba(29,29,43,.12); }
+.tile.hidden { background: linear-gradient(160deg, #ffffff, #dfe9ff); }
+.tile.hidden span { color: #2d6cdf; }
+.tile.land { animation: land .32s cubic-bezier(.3,1.6,.5,1); }
+.tile.flip { animation: flip .45s ease-out; }
+@keyframes land { 0% { transform: translateY(-26px) scale(.9); } 100% { transform: none; } }
+@keyframes flip { 0% { transform: rotateY(90deg) scale(.9); filter: brightness(1.6); } 100% { transform: none; } }
+.col.done .tile { animation: glow .8s ease-in-out infinite alternate; }
+@keyframes glow { to { box-shadow: 0 3px 0 rgba(0,0,0,.25), 0 0 14px 3px #7dffb0; } }
+.col.clearing .tile { animation: popout .42s ease-in forwards; }
+.col.clearing .tile:nth-last-child(2) { animation-delay: .04s; } .col.clearing .tile:nth-last-child(3) { animation-delay: .08s; }
+.col.clearing .tile:nth-last-child(4) { animation-delay: .12s; } .col.clearing .tile:nth-last-child(5) { animation-delay: .16s; }
+@keyframes popout { 40% { transform: scale(1.18); filter: brightness(1.4); } 100% { transform: scale(0) rotate(25deg); opacity: 0; } }
+.shake { animation: shake .35s; }
+@keyframes shake { 20%,60% { transform: translateX(-6px); } 40%,80% { transform: translateX(6px); } }
+#progressWrap { height: 8px; background: rgba(0,0,0,.2); border-radius: 8px; margin: 0 0 10px; overflow: hidden; }
+#progress { height: 100%; width: 0; background: linear-gradient(90deg, #7dffb0, #ffd34d); border-radius: 8px; transition: width .4s; }
+#fx { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 20; }
+.float { position: fixed; transform: translate(-50%, -50%); font-weight: 900; font-size: 30px; color: #ffd34d;
+  text-shadow: 0 3px 0 #b0570b, 0 0 12px rgba(0,0,0,.4); pointer-events: none; z-index: 21; white-space: nowrap; animation: floatUp 1.1s ease-out forwards; }
+@keyframes floatUp { 0% { transform: translate(-50%, -20%) scale(.4); opacity: 0; } 20% { transform: translate(-50%, -50%) scale(1.2); opacity: 1; } 100% { transform: translate(-50%, -160%) scale(1); opacity: 0; } }
+.card .big .star { display: inline-block; font-size: 54px; color: #d8dee6; margin: 0 2px; animation: starIn .5s both cubic-bezier(.3,1.8,.5,1); }
+.card .big .star.on { color: #ffc61a; text-shadow: 0 3px 0 #c98a00; }
+@keyframes starIn { from { transform: scale(0) rotate(-60deg); } }
+#levelGrid button small { display: block; font-size: 10px; color: #c98a00; }
+#levelGrid button.cleared small { color: #7a4f00; }
+#sea { position: fixed; inset: 0; pointer-events: none; z-index: -1; overflow: hidden; }
+#sea i { position: absolute; bottom: -20px; width: 10px; height: 10px; border: 2px solid rgba(255,255,255,.35); border-radius: 50%; animation: rise 9s linear infinite; }
+#sea i:nth-child(1) { left: 8%; animation-delay: 0s; } #sea i:nth-child(2) { left: 22%; animation-delay: 3s; width: 6px; height: 6px; }
+#sea i:nth-child(3) { left: 37%; animation-delay: 6s; } #sea i:nth-child(4) { left: 51%; animation-delay: 1.5s; width: 14px; height: 14px; }
+#sea i:nth-child(5) { left: 66%; animation-delay: 4.5s; } #sea i:nth-child(6) { left: 79%; animation-delay: 7.5s; width: 7px; height: 7px; }
+#sea i:nth-child(7) { left: 90%; animation-delay: 2s; } #sea i:nth-child(8) { left: 45%; animation-delay: 5s; width: 5px; height: 5px; }
+@keyframes rise { to { transform: translateY(-110vh) translateX(20px); } }

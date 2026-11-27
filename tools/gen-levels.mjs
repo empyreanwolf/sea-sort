@@ -5,28 +5,28 @@ import { legalMoves, applyMove, isWon, key, frontGroup } from '../rules.js';
 
 // types, per (tiles per creature), empty cols, pockets, pocketReturn, reveal (tiles shown per column, 99 = all)
 const CONFIG = [
-  [3, 3, 1, 3, true, 99],
-  [3, 4, 1, 3, true, 99],
-  [4, 4, 1, 3, true, 99],
-  [4, 4, 0, 3, true, 2],
-  [5, 4, 1, 3, true, 2],
-  [5, 4, 0, 3, true, 2],
-  [5, 5, 1, 3, true, 2],
-  [6, 5, 1, 3, true, 2],
-  [6, 5, 0, 3, true, 1],
-  [6, 5, 1, 2, false, 2],
-  [7, 5, 1, 3, false, 1],
-  [7, 5, 0, 3, false, 1],
-  [7, 6, 1, 2, false, 1],
-  [8, 6, 1, 3, false, 1],
-  [8, 6, 1, 2, false, 1],
+  [3, 4, 0, 2, true, 99],
+  [4, 4, 0, 2, true, 99],
+  [4, 4, 0, 2, true, 2],
+  [5, 4, 0, 2, true, 2],
+  [5, 5, 0, 2, true, 1],
+  [6, 4, 0, 2, true, 1],
+  [6, 5, 0, 2, true, 1],
+  [7, 5, 0, 2, true, 1],
+  [7, 5, 0, 2, false, 1],
+  [8, 5, 0, 2, false, 1],
+  [8, 5, 0, 1, true, 1],
+  [8, 6, 0, 2, false, 1],
+  [9, 5, 0, 2, false, 1],
+  [9, 6, 0, 2, false, 1],
+  [9, 6, 0, 1, true, 1],
 ];
 
 function rng(seed) {
   return () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 2 ** 32; };
 }
 
-function solve(start, lv, limit = 300000) {
+function solve(start, lv, limit = 300000, jitter = null) {
   const seen = new Set();
   let nodes = 0;
   const path = [];
@@ -42,7 +42,7 @@ function solve(start, lv, limit = 300000) {
     if (seen.has(k)) return false;
     seen.add(k);
     const next = legalMoves(s, lv).map(m => ({ m, n: applyMove(s, m, lv) }));
-    next.sort((a, b) => score(b.n) - score(a.n));
+    next.sort((a, b) => score(b.n) - score(a.n) + (jitter ? (jitter() - .5) * 3 : 0));
     for (const { m, n } of next) {
       path.push(m);
       if (dfs(n)) return true;
@@ -57,6 +57,7 @@ function solve(start, lv, limit = 300000) {
 const levels = [];
 CONFIG.forEach(([types, per, empty, pockets, pocketReturn, reveal], idx) => {
   const lv = { cap: per + 1, per, pocketReturn };
+  if (idx < 0) return;
   for (let seed = 1; seed < 5000; seed++) {
     const r = rng(seed * 7919 + idx * 104729);
     const tiles = [];
@@ -71,6 +72,9 @@ CONFIG.forEach(([types, per, empty, pockets, pocketReturn, reveal], idx) => {
     const res = solve(start, { ...lv });
     if (!res) continue;
     if (res.moves < types * 2) continue;
+    let par = res.moves;
+    for (let t = 1; t <= 40; t++) { const r2 = solve(start, lv, 60000, rng(t * 31 + seed)); if (r2 && r2.moves < par) par = r2.moves; }
+    res.moves = par;
     levels.push({ n: idx + 1, cols: cols.map(c => c.join('')), pockets, pocketReturn, reveal, per, cap: lv.cap, par: res.moves });
     console.log(`L${idx + 1}: seed ${seed}, solved in ${res.moves} moves (${res.nodes} nodes)`);
     return;
