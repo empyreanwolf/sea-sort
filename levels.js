@@ -3,31 +3,30 @@ export const LEVELS = [
  {
   "n": 1,
   "cols": [
-   "cacc",
-   "cbba",
-   "baba"
+   "aab",
+   "bbc",
+   "cca"
   ],
-  "pockets": 2,
+  "pockets": 3,
   "pocketReturn": true,
   "reveal": 99,
-  "per": 4,
-  "cap": 5,
-  "par": 14
+  "per": 3,
+  "cap": 4,
+  "par": 4
  },
  {
   "n": 2,
   "cols": [
-   "bacd",
-   "bdaa",
-   "accb",
-   "bcdd"
+   "bbaa",
+   "acba",
+   "bccc"
   ],
   "pockets": 2,
   "pocketReturn": true,
   "reveal": 99,
   "per": 4,
   "cap": 5,
-  "par": 14
+  "par": 9
  },
  {
   "n": 3,
@@ -39,7 +38,7 @@ export const LEVELS = [
   ],
   "pockets": 2,
   "pocketReturn": true,
-  "reveal": 2,
+  "reveal": 99,
   "per": 4,
   "cap": 5,
   "par": 26
@@ -47,18 +46,17 @@ export const LEVELS = [
  {
   "n": 4,
   "cols": [
-   "ebeb",
-   "edca",
-   "bbde",
-   "adca",
-   "dcca"
+   "dadd",
+   "bacb",
+   "accd",
+   "cbba"
   ],
   "pockets": 2,
   "pocketReturn": true,
   "reveal": 2,
   "per": 4,
   "cap": 5,
-  "par": 35
+  "par": 22
  },
  {
   "n": 5,
