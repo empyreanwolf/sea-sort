@@ -1,9 +1,13 @@
 // Shared game rules — used by the game (browser) and the level generator (node).
 // State: { cols: [[type,...]], pockets: [type|null,...] }  (last item in a column = front tile)
+// '*' is a bubble: a wildcard that stacks on anything, takes anything on top, and counts as any creature in a set.
+
+export const BUBBLE = '*';
 
 export function frontGroup(col) {
   if (!col.length) return 0;
   const t = col[col.length - 1];
+  if (t === BUBBLE) return 1;
   let n = 0;
   for (let i = col.length - 1; i >= 0 && col[i] === t; i--) n++;
   return n;
@@ -13,7 +17,8 @@ export function frontGroup(col) {
 export function canDrop(col, type, cap, fromPocketLocked = false) {
   if (col.length >= cap) return false;
   if (!col.length) return !fromPocketLocked;
-  return col[col.length - 1] === type;
+  const top = col[col.length - 1];
+  return top === type || top === BUBBLE || type === BUBBLE;
 }
 
 // All legal moves. src/dst: {k:'c'|'p', i}
@@ -67,7 +72,9 @@ export function applyMove(s, m, lv) {
 }
 
 export function isComplete(col, lv) {
-  return col.length === lv.per && col.every(t => t === col[0]);
+  if (col.length !== lv.per) return false;
+  const real = col.filter(t => t !== BUBBLE);
+  return real.length > 0 && real.every(t => t === real[0]);
 }
 
 export function isWon(s) {

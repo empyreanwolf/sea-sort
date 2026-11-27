@@ -1,337 +1,338 @@
 import { LEVELS } from './levels.js';
-import { canDrop } from './rules.js';
-import { ART, svgFor } from './art.js';
+import { canDrop, isComplete, BUBBLE } from './rules.js';
+import { generate } from './levelgen.js';
+import { ART, svgFor, DECOR, decorSvg } from './art.js';
+import { audio, sfx, startMusic, stopMusic } from './audio.js';
+import { burst, confetti, floatText } from './fx.js';
+import { openAquarium, closeAquarium, renderCollection, pickDecoration } from './aquarium.js';
 
+const ONBOARDING = 15;          // levels 1–15: free rewinds, unlimited undo, never lose your streak
 const UNDO_PER_LEVEL = 3;
+const STREAK_GOAL = 5;          // win 5 in a row → treasure chest
 const PRAISE = ['Nice!', 'Great!', 'Awesome!', 'Amazing!', 'Ocean Master!'];
+const TIPS = {
+  1: 'Tap a column, then tap where its top creature goes — or just drag it!',
+  2: 'Stuck? Park a creature in a pocket and take it back later.',
+  7: '"?" tiles flip over when they reach the top.',
+  10: 'Bubbles are wild 🫧 — they stack with anything and finish any set.',
+  16: 'Challenge levels! Fail here and your win streak resets.',
+  18: 'Red pockets are locked: creatures in them can only go onto a match.',
+};
+const L1_HINT = [[{ k: 'c', i: 0 }, { k: 'p', i: 0 }], [{ k: 'c', i: 2 }, { k: 'c', i: 0 }], [{ k: 'c', i: 1 }, { k: 'c', i: 2 }], [{ k: 'p', i: 0 }, { k: 'c', i: 1 }]];
 const $ = id => document.getElementById(id);
 
 const store = {
   get(k, d) { try { const v = localStorage.getItem('seasort.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem('seasort.' + k, JSON.stringify(v)); } catch { /* ignore */ } },
 };
+audio.music = store.get('music', true);
+audio.sound = store.get('sound', true);
 
-let lv, cols, pockets, sel, history, undos, moves, over, busy, combo, fx;
+let lv, cols, pockets, sel, history, undos, moves, over, busy, combo, hintOn, flipFx;
+const onboarding = () => !lv.daily && lv.n <= ONBOARDING;
 
-function load(n) {
-  lv = LEVELS[n - 1];
+// ---------- level setup ----------
+function setup(level) {
+  lv = level;
   cols = lv.cols.map(s => [...s].map((t, i) => ({ t, h: i < s.length - lv.reveal })));
   pockets = Array(lv.pockets).fill(null);
-  sel = null; history = []; undos = UNDO_PER_LEVEL; moves = 0; over = false; busy = false; combo = 0; fx = {};
-  store.set('current', n);
-  $('lvlName').textContent = 'Level ' + lv.n;
-  $('lvlRule').textContent = `${lv.pockets} pocket${lv.pockets > 1 ? 's' : ''} · ` + (lv.pocketReturn ? 'take back any time' : 'locked: match only');
+  sel = null; history = []; undos = onboarding() ? Infinity : UNDO_PER_LEVEL; moves = 0; over = false; busy = false; combo = 0;
+  hintOn = !lv.daily && lv.n === 1; flipFx = [];
+  $('lvlName').textContent = lv.daily ? 'Daily Puzzle' : 'Level ' + lv.n;
+  $('lvlRule').textContent = (lv.daily ? lv.dateLabel + ' · ' : '') + `${lv.pockets} pocket${lv.pockets > 1 ? 's' : ''}` + (lv.pocketReturn ? '' : ' · locked');
   $('overlay').hidden = true;
+  const tip = lv.daily ? (store.get('seenDailyTip', false) ? '' : 'A new puzzle every day — come back tomorrow to grow your streak 🔥') : TIPS[lv.n];
+  if (lv.daily) store.set('seenDailyTip', true);
+  $('tip').hidden = !tip; $('tip').textContent = tip || '';
   render();
 }
+function loadLevel(n) { store.set('current', n); store.set('mode', 'level'); setup(LEVELS[n - 1]); }
 
-const snapshot = () => JSON.stringify({ cols, pockets, moves, combo });
+function todayKey(d = new Date()) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function loadDaily() {
+  const key = todayKey();
+  let cached = store.get('dailyLv', null);
+  if (!cached || cached.date !== key) {
+    const g = generate({ types: 6, per: 4, pockets: 2, pocketReturn: true, reveal: 2, bubbles: 1 }, +key.replace(/-/g, ''),
+      { parTries: 4, limit: 80000, parLimit: 20000, beamWidth: 500 });
+    cached = { date: key, lv: g };
+    store.set('dailyLv', cached);
+  }
+  const d = new Date();
+  store.set('mode', 'daily');
+  setup({ ...cached.lv, daily: true, n: 'D', date: key, dateLabel: d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) });
+}
 
+// ---------- helpers ----------
+const types = c => c.map(x => x.t);
 function group(c) {
   if (!c.length) return 0;
-  const t = c[c.length - 1].t; let n = 0;
+  const t = c[c.length - 1].t;
+  if (t === BUBBLE) return 1;
+  let n = 0;
   for (let i = c.length - 1; i >= 0 && !c[i].h && c[i].t === t; i--) n++;
   return n;
 }
-const types = c => c.map(x => x.t);
-const complete = c => c.length === lv.per && c.every(x => x.t === c[0].t);
+const complete = c => isComplete(types(c), lv);
+const setType = c => (c.find(x => x.t !== BUBBLE) || c[0]).t;
 
-function selType() {
-  if (!sel) return null;
-  if (sel.k === 'p') return pockets[sel.i];
-  const c = cols[sel.i]; return c[c.length - 1].t;
+function selType(s = sel) {
+  if (!s) return null;
+  if (s.k === 'p') return pockets[s.i];
+  const c = cols[s.i]; return c[c.length - 1].t;
 }
-
-function targets() {
+function targetsFor(s) {
   const out = new Set();
-  if (!sel) return out;
-  const t = selType();
+  if (!s) return out;
+  const t = selType(s);
   cols.forEach((c, j) => {
-    if (sel.k === 'c' && sel.i === j) return;
-    if (canDrop(types(c), t, lv.cap, sel.k === 'p' && !lv.pocketReturn)) out.add('c' + j);
+    if (s.k === 'c' && s.i === j) return;
+    if (!c.length && s.k === 'c' && group(cols[s.i]) === cols[s.i].length) return;
+    if (canDrop(types(c), t, lv.cap, s.k === 'p' && !lv.pocketReturn)) out.add('c' + j);
   });
-  if (sel.k === 'c') { const f = pockets.indexOf(null); if (f >= 0) out.add('p' + f); }
+  if (s.k === 'c') { const f = pockets.indexOf(null); if (f >= 0) out.add('p' + f); }
   return out;
 }
+const pickable = (k, i) => (k === 'c' && cols[i].length) || (k === 'p' && pockets[i] != null);
+const elFor = (k, i) => (k === 'c' ? $('board') : $('pockets')).children[i];
 
+// ---------- input: tap ----------
 function tap(k, i) {
   if (over || busy) return;
   if (!sel) {
-    if (k === 'c' && cols[i].length) sel = { k, i };
-    else if (k === 'p' && pockets[i] != null) sel = { k, i };
-    else return;
-    if (!targets().size) { sel = null; nope(k, i, 'Nowhere to put this one'); return; }
-    sfx('pick'); buzz(8); render(); return;
+    if (!pickable(k, i)) return;
+    if (!targetsFor({ k, i }).size) { nope(k, i, 'Nowhere to put this one'); return; }
+    sel = { k, i }; sfx('pick'); buzz(8); render(); return;
   }
   if (sel.k === k && sel.i === i) { sel = null; render(); return; }
-  const tg = targets();
   if (k === 'p' && pockets[i] == null && sel.k === 'c') i = pockets.indexOf(null);
-  if (!tg.has(k + i)) {
-    const canPick = (k === 'c' && cols[i].length) || (k === 'p' && pockets[i] != null);
-    if (canPick) { sel = null; tap(k, i); return; }
+  if (!targetsFor(sel).has(k + i)) {
+    if (pickable(k, i)) { sel = null; tap(k, i); return; }
     nope(k, i, k === 'c' ? 'Only the same creature can stack' : 'Pockets are full'); return;
   }
-  history.push(snapshot());
-  fx = { land: null, flip: [] };
-  let dstCol = -1;
-  if (sel.k === 'c' && k === 'c') {
-    const src = cols[sel.i], dst = cols[i];
-    let n = Math.min(group(src), lv.cap - dst.length);
-    fx.land = { k: 'c', i, n };
-    while (n-- > 0) dst.push(src.pop());
-    dstCol = i;
-  } else if (sel.k === 'c' && k === 'p') {
-    pockets[i] = cols[sel.i].pop().t; fx.land = { k: 'p', i, n: 1 };
+  doMove(sel, { k, i });
+}
+
+// ---------- input: drag ----------
+let drag = null;
+function onDown(e) {
+  const el = e.target.closest('[data-k]');
+  if (!el || over || busy) return;
+  startMusic();
+  drag = { k: el.dataset.k, i: +el.dataset.i, x: e.clientX, y: e.clientY, active: false, ghost: null, id: e.pointerId };
+}
+function onMove(e) {
+  if (!drag || e.pointerId !== drag.id) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  if (!drag.active) {
+    if (Math.hypot(dx, dy) < 12) return;
+    const s = { k: drag.k, i: drag.i };
+    if (!pickable(s.k, s.i) || !targetsFor(s).size) { drag = null; return; }
+    drag.active = true; sel = s; sfx('pick'); render();
+    // ghost = copy of the moving tiles
+    const src = elFor(s.k, s.i);
+    const n = s.k === 'c' ? group(cols[s.i]) : 1;
+    const tiles = [...src.querySelectorAll('.tile')].slice(-n);
+    const r0 = tiles[tiles.length - 1].getBoundingClientRect();
+    const g = document.createElement('div'); g.className = 'ghost';
+    g.style.width = r0.width + 'px';
+    tiles.slice().reverse().forEach(t => { const c = t.cloneNode(true); c.classList.remove('lift'); c.style.height = r0.height + 'px'; g.appendChild(c); t.style.opacity = '.25'; });
+    document.body.appendChild(g);
+    drag.ghost = g; drag.offX = drag.x - r0.left; drag.offY = drag.y - r0.top;
+  }
+  drag.ghost.style.transform = `translate(${e.clientX - drag.offX}px, ${e.clientY - drag.offY}px) rotate(-4deg)`;
+  // highlight the target under the finger
+  const t = targetAt(e.clientX, e.clientY);
+  document.querySelectorAll('.hover').forEach(x => x.classList.remove('hover'));
+  if (t) elFor(t.k, t.i).classList.add('hover');
+}
+function targetAt(x, y) {
+  const g = drag && drag.ghost; if (g) g.style.display = 'none';
+  const el = document.elementFromPoint(x, y)?.closest('[data-k]');
+  if (g) g.style.display = '';
+  if (!el) return null;
+  let t = { k: el.dataset.k, i: +el.dataset.i };
+  if (t.k === 'p' && sel.k === 'c' && pockets[t.i] != null) { const f = pockets.indexOf(null); if (f >= 0) t = { k: 'p', i: f }; }
+  return targetsFor(sel).has(t.k + t.i) ? t : null;
+}
+function onUp(e) {
+  if (!drag || e.pointerId !== drag.id) return;
+  const d = drag; drag = null;
+  if (!d.active) { tap(d.k, d.i); return; }
+  const t = targetAt(e.clientX, e.clientY);
+  const gr = d.ghost.getBoundingClientRect();
+  d.ghost.remove();
+  if (t) doMove(sel, t, gr);
+  else { sel = null; sfx('nope'); render(); }
+}
+['board', 'pockets'].forEach(id => $(id).addEventListener('pointerdown', onDown));
+addEventListener('pointermove', onMove);
+addEventListener('pointerup', onUp);
+addEventListener('pointercancel', () => { if (drag?.ghost) drag.ghost.remove(); drag = null; sel = null; if (lv) render(); });
+
+// ---------- moves ----------
+function doMove(from, to, ghostRect) {
+  // where the moving tiles start (for the fly animation)
+  const srcEl = elFor(from.k, from.i);
+  const n = from.k === 'c' && to.k === 'c' ? Math.min(group(cols[from.i]), lv.cap - cols[to.i].length) : 1;
+  const srcTiles = [...srcEl.querySelectorAll('.tile')].slice(-n);
+  const starts = ghostRect
+    ? srcTiles.map((_, k) => ({ left: ghostRect.left, top: ghostRect.top + (n - 1 - k) * (ghostRect.height / n) }))
+    : srcTiles.map(t => t.getBoundingClientRect());
+
+  history.push(JSON.stringify({ cols, pockets, moves, combo }));
+  if (hintOn) { const h = L1_HINT[moves]; hintOn = !!h && h[0].k === from.k && h[0].i === from.i && h[1].k === to.k && h[1].i === to.i; }
+  if (from.k === 'c' && to.k === 'c') {
+    const src = cols[from.i], dst = cols[to.i];
+    for (let k = 0; k < n; k++) dst.push(src.pop());
+  } else if (from.k === 'c') {
+    pockets[to.i] = cols[from.i].pop().t;
   } else {
-    cols[i].push({ t: pockets[sel.i], h: false }); pockets[sel.i] = null;
-    fx.land = { k: 'c', i, n: 1 }; dstCol = i;
+    cols[to.i].push({ t: pockets[from.i], h: false }); pockets[from.i] = null;
   }
   moves++; sel = null;
-  cols.forEach((c, j) => { if (c.length && c[c.length - 1].h) { c[c.length - 1].h = false; fx.flip.push(j); } });
-  sfx('drop'); buzz(10);
-  if (fx.flip.length) setTimeout(() => sfx('flip'), 120);
+  flipFx = [];
+  cols.forEach((c, j) => { if (c.length && c[c.length - 1].h) { c[c.length - 1].h = false; flipFx.push(j); } });
+  render();
 
-  if (dstCol >= 0 && complete(cols[dstCol])) {
-    combo++;
-    render();
-    clearColumn(dstCol);
+  // fly the tiles from where they were to where they landed, along an arc
+  const landed = [...elFor(to.k, to.i).querySelectorAll('.tile')].slice(-n);
+  landed.forEach((t, k) => {
+    const r = t.getBoundingClientRect(), s = starts[k] || starts[0];
+    const dx = s.left - r.left, dy = s.top - r.top;
+    t.animate([
+      { transform: `translate(${dx}px, ${dy}px)`, zIndex: 5 },
+      { transform: `translate(${dx / 2}px, ${dy / 2 - (ghostRect ? 10 : 50)}px) scale(1.12)`, zIndex: 5, offset: .5 },
+      { transform: 'none' },
+    ], { duration: ghostRect ? 180 : 300, easing: 'cubic-bezier(.4,.1,.3,1)', delay: k * 30 });
+  });
+  setTimeout(() => sfx('drop'), ghostRect ? 140 : 260);
+  buzz(10);
+  if (flipFx.length) setTimeout(() => sfx('flip'), 320);
+
+  if (to.k === 'c' && complete(cols[to.i])) {
+    combo++; busy = true;
+    setTimeout(() => clearColumn(to.i), ghostRect ? 200 : 330);
     return;
   }
   combo = 0;
-  render();
   check();
 }
 
 function clearColumn(j) {
-  busy = true;
   const colEl = $('board').children[j];
   colEl.classList.add('clearing');
-  const t = cols[j][0].t;
+  const t = setType(cols[j]);
   setTimeout(() => {
     const r = colEl.getBoundingClientRect();
-    burst(r.left + r.width / 2, r.top + r.height * .6, ART[t].bg, 26);
-    floatText(PRAISE[Math.min(combo - 1, PRAISE.length - 1)] + (combo > 1 ? ` x${combo}` : ''), r.left + r.width / 2, r.top + r.height * .4);
+    burst(r.left + r.width / 2, r.top + r.height * .7, ART[t].bg, 30);
+    floatText(PRAISE[Math.min(combo - 1, PRAISE.length - 1)] + (combo > 1 ? ` x${combo}` : ''), r.left + r.width / 2, r.top + r.height * .45);
     sfx('clear'); buzz([20, 30, 20]);
+    const coll = store.get('aq', {}); coll[t] = (coll[t] || 0) + 1; store.set('aq', coll);
     cols[j] = [];
-    fx = {};
     busy = false;
-    render();
-    check();
+    render(); check();
   }, 420);
 }
 
 function nope(k, i, msg) {
   sfx('nope'); buzz(40); toast(msg);
-  const el = k === 'c' ? $('board').children[i] : $('pockets').children[i];
+  const el = elFor(k, i);
   if (el) { el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake'); }
-  render();
 }
 
 function anyMove() {
-  const free = pockets.includes(null);
-  for (let i = 0; i < cols.length; i++) {
-    const c = cols[i]; if (!c.length) continue;
-    if (free) return true;
-    const t = c[c.length - 1].t;
-    for (let j = 0; j < cols.length; j++) if (i !== j && canDrop(types(cols[j]), t, lv.cap)) {
-      if (!cols[j].length && group(c) === c.length) continue;
-      return true;
-    }
-  }
-  for (const t of pockets) if (t != null)
-    for (const d of cols) if (canDrop(types(d), t, lv.cap, !lv.pocketReturn)) return true;
+  for (let i = 0; i < cols.length; i++) if (cols[i].length && targetsFor({ k: 'c', i }).size) return true;
+  for (let i = 0; i < pockets.length; i++) if (pockets[i] != null && targetsFor({ k: 'p', i }).size) return true;
   return false;
 }
 
-function starsFor(m) { return m <= lv.par ? 3 : m <= Math.round(lv.par * 1.4) ? 2 : 1; }
+const starsFor = m => (m <= lv.par ? 3 : m <= Math.round(lv.par * 1.4) ? 2 : 1);
 
 function check() {
   const won = pockets.every(p => p == null) && cols.every(c => !c.length);
-  if (won) {
-    over = true;
-    const stars = starsFor(moves);
+  if (won) return win();
+  if (!anyMove()) {
+    over = true; sfx('lose'); buzz(150);
+    if (onboarding()) {
+      showOverlay('🫧', 'Stuck!', 'No worries — rewind as many moves as you like.', [
+        ['↶ Rewind (free)', () => { $('overlay').hidden = true; undo(); }],
+        ['⇅ Flip the board (beta)', () => { $('overlay').hidden = true; over = false; flip(); }, true],
+        ['Restart', () => loadLevel(lv.n), true]]);
+      return;
+    }
+    const lost = !lv.daily && store.get('winStreak', 0) > 0;
+    if (!lv.daily) store.set('winStreak', 0);
+    const btns = [['Try again', () => (lv.daily ? setup(lv) : loadLevel(lv.n))],
+      ['⇅ Flip the board (beta)', () => { $('overlay').hidden = true; over = false; flip(); }, true]];
+    if (undos > 0 && history.length) btns.unshift([`↶ Undo (${undos} left)`, () => { $('overlay').hidden = true; undo(); }]);
+    showOverlay('🫧', 'Out of moves', 'No creature can stack and the pockets are full.' + (lost ? ' Your win streak was reset.' : ''), btns);
+    render();
+  }
+}
+
+function win() {
+  over = true;
+  const stars = starsFor(moves);
+  sfx('win'); buzz([30, 40, 30, 40, 60]); confetti();
+  let extra = '';
+  let chest = false;
+  if (lv.daily) {
+    const done = store.get('dailyDone', {});
+    if (!done[lv.date]) {
+      done[lv.date] = true; store.set('dailyDone', done);
+      const y = new Date(); y.setDate(y.getDate() - 1);
+      const streak = store.get('dailyLast', '') === todayKey(y) ? store.get('dailyStreak', 0) + 1 : 1;
+      store.set('dailyStreak', streak); store.set('dailyLast', lv.date);
+      extra = `🔥 Daily streak: ${streak} day${streak > 1 ? 's' : ''}`;
+      chest = true;
+    } else extra = 'Already solved today — new puzzle tomorrow!';
+  } else {
     const best = store.get('stars', {});
     best[lv.n] = Math.max(best[lv.n] || 0, stars); store.set('stars', best);
-    const last = lv.n === LEVELS.length;
-    sfx('win'); buzz([30, 40, 30, 40, 60]); confetti();
-    setTimeout(() => showOverlay('win', 'Level cleared!', `${moves} moves · 3★ at ${lv.par} or fewer`,
-      last ? [['Play again', () => load(lv.n)]] : [['Next level ▶', () => load(lv.n + 1)], ['Replay', () => load(lv.n), true]], stars), 700);
-    return;
+    const ws = store.get('winStreak', 0) + 1;
+    if (ws >= STREAK_GOAL) { chest = true; store.set('winStreak', 0); extra = `🔥 ${STREAK_GOAL} wins in a row!`; }
+    else { store.set('winStreak', ws); extra = `🔥 Win streak ${ws}/${STREAK_GOAL} — ${STREAK_GOAL - ws} more for a treasure chest`; }
   }
-  if (!anyMove()) {
-    over = true;
-    sfx('lose'); buzz(150);
-    const btns = [['Try again', () => load(lv.n)], ['⇅ Flip the board (beta)', () => { $('overlay').hidden = true; over = false; flip('button'); }, true]];
-    if (undos > 0 && history.length) btns.unshift([`Undo (${undos} left)`, () => { $('overlay').hidden = true; undo(); }]);
-    showOverlay('🫧', 'Out of moves', 'No tile can stack and the pockets are full.', btns);
-  }
+  const last = !lv.daily && lv.n === LEVELS.length;
+  const next = lv.daily ? [['Back to levels', () => loadLevel(store.get('current', 1))]]
+    : last ? [['Play again', () => loadLevel(lv.n)]] : [['Next level ▶', () => loadLevel(lv.n + 1)], ['Replay', () => loadLevel(lv.n), true]];
+  setTimeout(() => {
+    showOverlay('', lv.daily ? 'Daily solved!' : 'Level cleared!', `${moves} moves · 3★ at ${lv.par} or fewer`, next, stars, extra);
+    if (chest) setTimeout(openChest, 900);
+    render();
+  }, 700);
+}
+
+function openChest() {
+  const decos = store.get('deco', []);
+  const id = pickDecoration(decos);
+  decos.push({ id, x: 5 + Math.random() * 78 }); store.set('deco', decos);
+  sfx('chest'); confetti(60); buzz([20, 20, 20, 20, 80]);
+  const box = document.createElement('div'); box.className = 'chestPop';
+  box.innerHTML = `<div class="chestCard"><div class="chestIcon">🎁</div><div class="prize">${decorSvg(id)}</div><b>${DECOR[id].name}</b><small>added to your aquarium</small><button>Nice!</button><button class="secondary">See aquarium</button></div>`;
+  document.body.appendChild(box);
+  const [ok, see] = box.querySelectorAll('button');
+  ok.onclick = () => box.remove();
+  see.onclick = () => { box.remove(); showAquarium(); };
 }
 
 function undo() {
   if (!history.length || undos <= 0 || busy) return;
   const s = JSON.parse(history.pop());
   cols = s.cols; pockets = s.pockets; moves = s.moves; combo = s.combo;
-  undos--; sel = null; over = false; fx = {}; sfx('undo'); render();
-}
-
-function tileEl(x) {
-  const d = document.createElement('div');
-  if (x.h) { d.className = 'tile hidden'; d.innerHTML = '<span>?</span>'; }
-  else { d.className = 'tile'; d.innerHTML = svgFor(x.t); d.style.background = ART[x.t].bg; }
-  return d;
-}
-
-function render() {
-  const tg = targets();
-  const b = $('board'); b.innerHTML = '';
-  b.style.setProperty('--cols', cols.length);
-  b.style.setProperty('--cap', lv.cap);
-  cols.forEach((c, i) => {
-    const col = document.createElement('div');
-    col.className = 'col' + (tg.has('c' + i) ? ' target' : '');
-    const g = sel && sel.k === 'c' && sel.i === i ? group(c) : 0;
-    c.forEach((x, idx) => {
-      const el = tileEl(x);
-      if (idx >= c.length - g) el.classList.add('lift');
-      if (fx.land && fx.land.k === 'c' && fx.land.i === i && idx >= c.length - fx.land.n) el.classList.add('land');
-      if (fx.flip && fx.flip.includes(i) && idx === c.length - 1) el.classList.add('flip');
-      col.appendChild(el);
-    });
-    if (complete(c)) col.classList.add('done');
-    col.onclick = () => tap('c', i);
-    b.appendChild(col);
-  });
-  const p = $('pockets'); p.innerHTML = '';
-  pockets.forEach((t, i) => {
-    const s = document.createElement('div');
-    s.className = 'pocket' + (tg.has('p' + i) ? ' target' : '') + (sel && sel.k === 'p' && sel.i === i ? ' sel' : '') + (!lv.pocketReturn ? ' locked' : '');
-    if (t != null) {
-      const el = tileEl({ t, h: false });
-      if (fx.land && fx.land.k === 'p' && fx.land.i === i) el.classList.add('land');
-      s.appendChild(el);
-    }
-    s.onclick = () => tap('p', i);
-    p.appendChild(s);
-  });
-  const left = cols.reduce((n, c) => n + c.length, 0) + pockets.filter(x => x != null).length;
-  const total = lv.cols.join('').length;
-  $('progress').style.width = (100 * (total - left) / total) + '%';
-  $('moves').innerHTML = `Moves ${moves}<br><small>★★★ ≤ ${lv.par}</small>`;
-  $('undoLeft').textContent = `(${undos})`;
-  $('btnUndo').disabled = !history.length || undos <= 0 || over;
-  $('btnSound').textContent = muted ? '🔇' : '🔊';
-}
-
-function showOverlay(emoji, title, text, btns, stars) {
-  const e = $('ovEmoji');
-  if (stars) {
-    e.innerHTML = [1, 2, 3].map(n => `<span class="star ${n <= stars ? 'on' : ''}" style="animation-delay:${n * .18}s">★</span>`).join('');
-  } else e.textContent = emoji;
-  $('ovTitle').textContent = title; $('ovText').textContent = text;
-  const w = $('ovBtns'); w.innerHTML = '';
-  for (const [label, fn, secondary] of btns) {
-    const bt = document.createElement('button'); bt.textContent = label;
-    if (secondary) bt.className = 'secondary';
-    bt.onclick = fn; w.appendChild(bt);
-  }
-  $('overlay').hidden = false;
-}
-
-function openPicker() {
-  const stars = store.get('stars', {});
-  const g = $('levelGrid'); g.innerHTML = '';
-  const unlocked = Math.max(1, ...Object.keys(stars).map(Number).map(n => n + 1));
-  LEVELS.forEach(l => {
-    const bt = document.createElement('button');
-    bt.innerHTML = `${l.n}<small>${stars[l.n] ? '★'.repeat(stars[l.n]) : '&nbsp;'}</small>`;
-    bt.disabled = l.n > unlocked;
-    bt.className = stars[l.n] ? 'cleared' : '';
-    bt.onclick = () => { $('levelPicker').hidden = true; load(l.n); };
-    g.appendChild(bt);
-  });
-  $('levelPicker').hidden = false;
-}
-
-// ---------- effects ----------
-const fxCanvas = $('fx'), ctx = fxCanvas.getContext('2d');
-let parts = [], raf = 0;
-function sizeCanvas() { const d = devicePixelRatio || 1; fxCanvas.width = innerWidth * d; fxCanvas.height = innerHeight * d; ctx.setTransform(d, 0, 0, d, 0, 0); }
-addEventListener('resize', sizeCanvas); sizeCanvas();
-function burst(x, y, color, n) {
-  for (let k = 0; k < n; k++) {
-    const a = Math.random() * Math.PI * 2, s = 2 + Math.random() * 5;
-    parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 2, life: 1, r: 3 + Math.random() * 5,
-      c: k % 3 === 0 ? '#ffffff' : k % 3 === 1 ? '#ffd34d' : color, bubble: k % 4 === 0 });
-  }
-  loop();
-}
-function confetti() {
-  const cs = ['#ffd34d', '#ff5d8f', '#45d0c2', '#8fd6ff', '#c98af0', '#ff8c4b'];
-  for (let k = 0; k < 120; k++) parts.push({ x: Math.random() * innerWidth, y: -20 - Math.random() * 200, vx: (Math.random() - .5) * 3,
-    vy: 2 + Math.random() * 3, life: 2.2, r: 4 + Math.random() * 4, c: cs[k % cs.length], rect: true, rot: Math.random() * 6 });
-  loop();
-}
-function loop() {
-  if (raf) return;
-  const step = () => {
-    ctx.clearRect(0, 0, innerWidth, innerHeight);
-    parts = parts.filter(p => p.life > 0);
-    for (const p of parts) {
-      p.x += p.vx; p.y += p.vy; p.vy += p.rect ? .03 : .15; p.life -= p.rect ? .008 : .025;
-      ctx.globalAlpha = Math.max(0, Math.min(1, p.life));
-      if (p.rect) { p.rot += .1; ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot); ctx.fillStyle = p.c; ctx.fillRect(-p.r, -p.r / 2, p.r * 2, p.r); ctx.restore(); }
-      else if (p.bubble) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 7); ctx.stroke(); }
-      else { ctx.fillStyle = p.c; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 7); ctx.fill(); }
-    }
-    ctx.globalAlpha = 1;
-    if (parts.length) raf = requestAnimationFrame(step); else { raf = 0; ctx.clearRect(0, 0, innerWidth, innerHeight); }
-  };
-  raf = requestAnimationFrame(step);
-}
-function floatText(txt, x, y) {
-  const d = document.createElement('div'); d.className = 'float'; d.textContent = txt;
-  d.style.left = x + 'px'; d.style.top = y + 'px';
-  document.body.appendChild(d); setTimeout(() => d.remove(), 1100);
-}
-let toastT;
-function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 1200); }
-function buzz(p) { try { navigator.vibrate && navigator.vibrate(p); } catch { /* ignore */ } }
-
-// ---------- sound (generated, no files) ----------
-let ac, muted = store.get('muted', false);
-function tone(f, d, type = 'sine', vol = .12, delay = 0) {
-  const t0 = ac.currentTime + delay, o = ac.createOscillator(), g = ac.createGain();
-  o.type = type; o.frequency.setValueAtTime(f, t0);
-  g.gain.setValueAtTime(vol, t0); g.gain.exponentialRampToValueAtTime(.001, t0 + d);
-  o.connect(g).connect(ac.destination); o.start(t0); o.stop(t0 + d);
-}
-function sfx(name) {
-  if (muted) return;
-  try {
-    ac = ac || new (window.AudioContext || window.webkitAudioContext)();
-    if (ac.state === 'suspended') ac.resume();
-    ({
-      pick: () => tone(660, .08),
-      drop: () => tone(440, .1, 'triangle'),
-      flip: () => tone(880, .06, 'square', .05),
-      clear: () => [523, 659, 784, 1047].forEach((f, k) => tone(f, .18, 'triangle', .12, k * .07)),
-      win: () => [523, 659, 784, 1047, 1319].forEach((f, k) => tone(f, .3, 'triangle', .12, k * .1)),
-      nope: () => tone(160, .15, 'sawtooth', .06),
-      lose: () => [392, 330, 262].forEach((f, k) => tone(f, .25, 'triangle', .1, k * .15)),
-      undo: () => tone(520, .08, 'sine', .08),
-    })[name]();
-  } catch { /* audio unavailable */ }
+  undos--; sel = null; over = false; flipFx = []; hintOn = false; sfx('undo'); render();
 }
 
 // ---------- beta: flip every column (button, or turn the phone upside down) ----------
 function flip(source) {
   if (over || busy) return;
   if (!cols.some(c => c.length > 1)) { toast('Nothing to flip'); return; }
-  history.push(snapshot());
-  sel = null; combo = 0; moves++;
+  history.push(JSON.stringify({ cols, pockets, moves, combo }));
+  sel = null; combo = 0; moves++; hintOn = false;
   cols = cols.map(c => c.slice().reverse());
-  fx = { flip: [] };
-  cols.forEach((c, j) => { if (c.length && c[c.length - 1].h) { c[c.length - 1].h = false; fx.flip.push(j); } });
+  flipFx = [];
+  cols.forEach((c, j) => { if (c.length && c[c.length - 1].h) { c[c.length - 1].h = false; flipFx.push(j); } });
   const b = $('board'); b.classList.remove('flipping'); void b.offsetWidth; b.classList.add('flipping');
   sfx('flip'); setTimeout(() => sfx('drop'), 150); buzz([15, 40, 15]);
   if (source === 'tilt') toast('Flipped!');
@@ -339,8 +340,7 @@ function flip(source) {
 }
 let tiltArmed = true, tiltOn = false;
 function startTilt() {
-  if (tiltOn) return;
-  tiltOn = true;
+  if (tiltOn) return; tiltOn = true;
   addEventListener('deviceorientation', e => {
     if (e.beta == null) return;
     if (tiltArmed && e.beta < -50) { tiltArmed = false; flip('tilt'); }
@@ -356,16 +356,145 @@ async function enableTilt() {
   } catch { /* no sensor */ }
 }
 if (typeof DeviceOrientationEvent !== 'undefined' && !DeviceOrientationEvent.requestPermission) startTilt();
-$('btnFlip').onclick = () => { enableTilt(); flip('button'); };
 
-$('btnUndo').onclick = undo;
-$('btnRestart').onclick = () => load(lv.n);
-$('btnLevels').onclick = openPicker;
-$('btnClosePicker').onclick = () => { $('levelPicker').hidden = true; };
-$('btnSound').onclick = () => { muted = !muted; store.set('muted', muted); render(); };
-
-load(Math.min(store.get('current', 1), LEVELS.length));
-if (!store.get('seenHelp2', false)) {
-  store.set('seenHelp2', true);
-  showOverlay('🐠', 'Sea Sort', 'Tap a column, then tap where its top creature goes. Creatures only stack on the same kind. Stuck? Park one in a pocket. Complete a set to clear it — clear the whole board to win!', [['Play', () => { $('overlay').hidden = true; }]]);
+// ---------- rendering ----------
+function tileEl(x) {
+  const d = document.createElement('div');
+  if (x.h) { d.className = 'tile hidden'; d.innerHTML = '<span>?</span>'; }
+  else { d.className = 'tile' + (x.t === BUBBLE ? ' bubble' : ''); d.innerHTML = svgFor(x.t); d.style.background = ART[x.t].bg; }
+  return d;
 }
+
+function render() {
+  const tg = targetsFor(sel);
+  const hint = hintOn && !over ? L1_HINT[moves] : null;
+  const b = $('board'); b.innerHTML = '';
+  b.style.setProperty('--cols', cols.length);
+  b.style.setProperty('--cap', lv.cap);
+  cols.forEach((c, i) => {
+    const col = document.createElement('div');
+    col.className = 'col' + (tg.has('c' + i) ? ' target' : '');
+    col.dataset.k = 'c'; col.dataset.i = i;
+    const g = sel && sel.k === 'c' && sel.i === i ? group(c) : 0;
+    c.forEach((x, idx) => {
+      const el = tileEl(x);
+      if (idx >= c.length - g) el.classList.add('lift');
+      if (flipFx.includes(i) && idx === c.length - 1) el.classList.add('flip');
+      col.appendChild(el);
+    });
+    if (complete(c)) col.classList.add('done');
+    if (hint && ((!sel && hint[0].k === 'c' && hint[0].i === i) || (sel && hint[1].k === 'c' && hint[1].i === i))) col.classList.add('hint');
+    b.appendChild(col);
+  });
+  const p = $('pockets'); p.innerHTML = '';
+  pockets.forEach((t, i) => {
+    const s = document.createElement('div');
+    s.className = 'pocket' + (tg.has('p' + i) ? ' target' : '') + (sel && sel.k === 'p' && sel.i === i ? ' sel' : '') + (!lv.pocketReturn ? ' locked' : '');
+    s.dataset.k = 'p'; s.dataset.i = i;
+    if (t != null) s.appendChild(tileEl({ t, h: false }));
+    if (hint && ((!sel && hint[0].k === 'p' && hint[0].i === i) || (sel && hint[1].k === 'p' && hint[1].i === i))) s.classList.add('hint');
+    p.appendChild(s);
+  });
+  const left = cols.reduce((n, c) => n + c.length, 0) + pockets.filter(x => x != null).length;
+  const total = lv.cols.join('').length;
+  $('progress').style.width = (100 * (total - left) / total) + '%';
+  $('moves').innerHTML = `Moves ${moves}<br><small>★★★ ≤ ${lv.par}</small>`;
+  $('undoLeft').textContent = undos === Infinity ? '' : `(${undos})`;
+  $('btnUndo').disabled = !history.length || undos <= 0 || over;
+  renderStreak();
+}
+
+function renderStreak() {
+  const bar = $('streakBar');
+  if (lv.daily) {
+    const s = store.get('dailyStreak', 0);
+    bar.innerHTML = `<span>📅 Daily streak</span><b>🔥 ${s} day${s === 1 ? '' : 's'}</b>`;
+    return;
+  }
+  const ws = store.get('winStreak', 0);
+  const dots = Array.from({ length: STREAK_GOAL }, (_, k) => `<i class="${k < ws ? 'on' : ''}"></i>`).join('');
+  bar.innerHTML = `<span>🔥 Win streak</span><span class="dots">${dots}</span><span class="gift ${ws === STREAK_GOAL - 1 ? 'near' : ''}">🎁</span>`;
+}
+
+function showOverlay(emoji, title, text, btns, stars, extra) {
+  const e = $('ovEmoji');
+  if (stars) e.innerHTML = [1, 2, 3].map(n => `<span class="star ${n <= stars ? 'on' : ''}" style="animation-delay:${n * .18}s">★</span>`).join('');
+  else e.textContent = emoji;
+  $('ovTitle').textContent = title; $('ovText').textContent = text;
+  $('ovExtra').textContent = extra || ''; $('ovExtra').hidden = !extra;
+  const w = $('ovBtns'); w.innerHTML = '';
+  for (const [label, fn, secondary] of btns) {
+    const bt = document.createElement('button'); bt.textContent = label;
+    if (secondary) bt.className = 'secondary';
+    bt.onclick = fn; w.appendChild(bt);
+  }
+  $('overlay').hidden = false;
+}
+
+// ---------- screens ----------
+function showHome() {
+  const cur = store.get('current', 1);
+  $('hLevel').textContent = 'Level ' + cur;
+  const done = store.get('dailyDone', {})[todayKey()];
+  const ds = store.get('dailyStreak', 0);
+  $('hDailyInfo').textContent = done ? '✓ done' : ds ? `🔥 ${ds}` : 'new!';
+  const coll = store.get('aq', {});
+  $('hAquaInfo').textContent = `${Object.keys(coll).length}/12`;
+  $('logoFish').innerHTML = svgFor('a');
+  $('tMusic').textContent = audio.music ? '🎵 Music on' : '🎵 Music off';
+  $('tSound').textContent = audio.sound ? '🔊 Sounds on' : '🔇 Sounds off';
+  $('home').hidden = false;
+}
+function hideHome() { $('home').hidden = true; }
+
+function showAquarium() {
+  hideHome();
+  $('aquarium').hidden = false;
+  const decos = store.get('deco', []);
+  openAquarium($('tank'), store.get('aq', {}), decos, (idx, x) => { const d = store.get('deco', []); if (d[idx]) { d[idx].x = x; store.set('deco', d); } });
+  renderCollection($('collection'), store.get('aq', {}));
+}
+
+function openPicker() {
+  hideHome();
+  const stars = store.get('stars', {});
+  const g = $('levelGrid'); g.innerHTML = '';
+  const unlocked = Math.max(1, ...Object.keys(stars).map(Number).map(n => n + 1));
+  LEVELS.forEach(l => {
+    const bt = document.createElement('button');
+    bt.innerHTML = `${l.n}<small>${stars[l.n] ? '★'.repeat(stars[l.n]) : '&nbsp;'}</small>`;
+    bt.disabled = l.n > unlocked;
+    bt.className = (stars[l.n] ? 'cleared' : '') + (l.n === ONBOARDING + 1 ? ' gate' : '');
+    bt.onclick = () => { $('levelPicker').hidden = true; loadLevel(l.n); };
+    g.appendChild(bt);
+  });
+  $('levelPicker').hidden = false;
+}
+
+let toastT;
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 1300); }
+function buzz(p) { try { navigator.vibrate && navigator.vibrate(p); } catch { /* ignore */ } }
+
+// ---------- buttons ----------
+$('btnUndo').onclick = undo;
+$('btnRestart').onclick = () => {
+  if (!lv.daily && !onboarding() && moves > 0 && store.get('winStreak', 0) > 0) { store.set('winStreak', 0); toast('Restarted — win streak reset'); }
+  lv.daily ? setup(lv) : loadLevel(lv.n);
+};
+$('btnFlip').onclick = () => { enableTilt(); flip('button'); };
+$('btnHome').onclick = showHome;
+$('hClose').onclick = hideHome;
+$('hPlay').onclick = () => { hideHome(); startMusic(); if (lv.daily) loadLevel(store.get('current', 1)); };
+$('hDaily').onclick = () => { hideHome(); startMusic(); toast('Loading today\'s puzzle…'); setTimeout(loadDaily, 30); };
+$('hAquarium').onclick = showAquarium;
+$('hLevels').onclick = openPicker;
+$('aqBack').onclick = () => { closeAquarium(); $('aquarium').hidden = true; showHome(); };
+$('btnClosePicker').onclick = () => { $('levelPicker').hidden = true; };
+$('tMusic').onclick = () => { audio.music = !audio.music; store.set('music', audio.music); audio.music ? startMusic() : stopMusic(); showHome(); };
+$('tSound').onclick = () => { audio.sound = !audio.sound; store.set('sound', audio.sound); showHome(); };
+addEventListener('pointerdown', () => startMusic(), { once: true });
+
+// ---------- start ----------
+if (store.get('mode', 'level') === 'daily' && store.get('dailyLv', {}).date === todayKey()) loadDaily();
+else loadLevel(Math.min(store.get('current', 1), LEVELS.length));
+if (!store.get('seenHome', false)) { store.set('seenHome', true); showHome(); }

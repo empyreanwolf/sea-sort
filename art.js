@@ -35,3 +35,27 @@ export const ART = {
 export function svgFor(t) {
   return `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">${ART[t].svg}</svg>`;
 }
+
+// Bubble wildcard tile
+ART['*'] = { bg: '#eafcff', svg: `<circle cx="50" cy="52" r="34" fill="#bdf0ff" fill-opacity=".55" stroke="#56c8ef" stroke-width="4"/><path d="M30 38 q8 -12 22 -12" stroke="#fff" stroke-width="7" fill="none" stroke-linecap="round"/><circle cx="66" cy="68" r="5" fill="#fff" opacity=".9"/><path d="M82 14 l3 8 l8 3 l-8 3 l-3 8 l-3 -8 l-8 -3 l8 -3Z" fill="#ffd23f"/><path d="M14 74 l2 5 l5 2 l-5 2 l-2 5 l-2 -5 l-5 -2 l5 -2Z" fill="#ffd23f"/>${eye(42, 52, 5)}${eye(58, 52, 5)}${smile(50, 62, 7)}` };
+
+// Aquarium decorations (100x100, sit on the sand)
+const D = 'stroke="#1d1d2b" stroke-width="2.5" stroke-linejoin="round"';
+export const DECOR = {
+  castle: { name: 'Sand castle', svg: `<path d="M18 96 V50 h12 v-8 h8 v8 h8 V30 h8 v-8 h8 v8 h8 v20 h8 v-8 h8 v8 h12 v46Z" fill="#f2c879" ${D}/><path d="M44 96 v-18 q6 -10 12 0 v18" fill="#8a5a2b" ${D}/><path d="M58 22 v-14 l12 5 l-12 5" fill="#ff5d8f" ${D}/>` },
+  chest: { name: 'Treasure chest', svg: `<path d="M22 60 q0 -22 28 -22 q28 0 28 22Z" fill="#b86b2d" ${D}/><rect x="22" y="60" width="56" height="32" rx="3" fill="#cf7d36" ${D}/><rect x="44" y="56" width="12" height="14" rx="2" fill="#ffd23f" ${D}/><circle cx="34" cy="40" r="4" fill="#ffd23f"/><circle cx="64" cy="38" r="5" fill="#fff6a8"/><circle cx="50" cy="33" r="4" fill="#ffd23f"/>` },
+  anchor: { name: 'Anchor', svg: `<circle cx="50" cy="16" r="8" fill="none" stroke="#5b6b80" stroke-width="6"/><path d="M50 24 v62 M34 38 h32 M20 66 q4 26 30 26 q26 0 30 -26" stroke="#5b6b80" stroke-width="7" fill="none" stroke-linecap="round"/>` },
+  kelp: { name: 'Tall kelp', svg: `<path d="M40 98 q-14 -24 2 -46 q14 -20 -4 -46" stroke="#2e9e4a" stroke-width="9" fill="none" stroke-linecap="round"/><path d="M60 98 q12 -20 -2 -40 q-10 -16 6 -34" stroke="#45c062" stroke-width="8" fill="none" stroke-linecap="round"/>` },
+  arch: { name: 'Rock arch', svg: `<path d="M8 96 q0 -60 42 -60 q42 0 42 60 h-20 q0 -36 -22 -36 q-22 0 -22 36Z" fill="#8d8fa8" ${D}/><circle cx="30" cy="54" r="4" fill="#ff9ec7"/><circle cx="70" cy="50" r="3" fill="#ffd23f"/>` },
+  shipwreck: { name: 'Shipwreck', svg: `<path d="M6 70 h88 l-12 26 h-64Z" fill="#7a4a24" ${D}/><path d="M46 70 V18 M46 22 l-24 22 h24 M46 26 l20 18 h-20" fill="#e8dcc0" ${D}/><path d="M20 82 h60" stroke="#5a3418" stroke-width="3"/>` },
+  clam: { name: 'Pearl clam', svg: `<path d="M18 80 q32 -46 64 0Z" fill="#c9a8ff" ${D}/><path d="M18 80 q32 20 64 0Z" fill="#b48aef" ${D}/><circle cx="50" cy="74" r="8" fill="#fffaf0" ${D}/>` },
+  coralbush: { name: 'Coral bush', svg: `<path d="M50 96 v-30 M50 70 q-18 -6 -22 -30 M50 64 q16 -8 20 -34 M30 52 q-14 -4 -18 -18 M68 50 q14 -2 18 -16" stroke="#ff7a39" stroke-width="9" fill="none" stroke-linecap="round"/>` },
+  diver: { name: 'Diver helmet', svg: `<circle cx="50" cy="60" r="30" fill="#d9a441" ${D}/><circle cx="50" cy="58" r="16" fill="#9fe3ff" ${D}/><circle cx="24" cy="60" r="6" fill="#bfbfbf" ${D}/><circle cx="76" cy="60" r="6" fill="#bfbfbf" ${D}/><rect x="28" y="86" width="44" height="10" rx="3" fill="#a77a2a" ${D}/>` },
+  starfish: { name: 'Starfish', svg: `<path d="M50 52 l8 18 l20 2 l-15 13 l5 19 l-18 -10 l-18 10 l5 -19 l-15 -13 l20 -2Z" fill="#ff8c4b" ${D} transform="translate(0,-8)"/><circle cx="46" cy="68" r="2" fill="#1d1d2b"/><circle cx="54" cy="68" r="2" fill="#1d1d2b"/>` },
+  lighthouse: { name: 'Mini lighthouse', svg: `<path d="M38 96 l6 -66 h12 l6 66Z" fill="#fff" ${D}/><path d="M41 74 h18 M43 52 h14" stroke="#f2545b" stroke-width="8"/><path d="M42 30 h16 l-2 -12 h-12Z" fill="#ffd23f" ${D}/>` },
+  volcano: { name: 'Bubble vent', svg: `<path d="M14 96 l26 -40 h20 l26 40Z" fill="#6b5b73" ${D}/><circle cx="50" cy="40" r="5" fill="none" stroke="#fff" stroke-width="2.5"/><circle cx="56" cy="24" r="4" fill="none" stroke="#fff" stroke-width="2.5"/><circle cx="46" cy="10" r="3" fill="none" stroke="#fff" stroke-width="2.5"/>` },
+};
+
+export function decorSvg(id) {
+  return `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">${DECOR[id].svg}</svg>`;
+}

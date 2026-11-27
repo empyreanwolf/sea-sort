@@ -1,89 +1,66 @@
 // Generates levels.js: random boards that a full-information solver proves solvable.
 // Run: node tools/gen-levels.mjs
 import { writeFileSync } from 'node:fs';
-import { legalMoves, applyMove, isWon, key, frontGroup } from '../rules.js';
+import { generate } from '../levelgen.js';
 
-// types, per (tiles per creature), empty cols, pockets, pocketReturn, reveal (tiles shown per column, 99 = all)
+// [types, per, pockets, pocketReturn, reveal (99 = all face up), bubbles]
+// Levels 1–15 are the fail-free onboarding (free rewinds in game); 16+ is the real challenge.
 const CONFIG = [
-  [3, 3, 0, 3, true, 99],
-  [3, 4, 0, 2, true, 99],
-  [4, 4, 0, 2, true, 99],
-  [4, 4, 0, 2, true, 2],
-  [5, 5, 0, 2, true, 1],
-  [6, 4, 0, 2, true, 1],
-  [6, 5, 0, 2, true, 1],
-  [7, 5, 0, 2, true, 1],
-  [7, 5, 0, 2, false, 1],
-  [8, 5, 0, 2, false, 1],
-  [8, 5, 0, 1, true, 1],
-  [8, 6, 0, 2, false, 1],
-  [9, 5, 0, 2, false, 1],
-  [9, 6, 0, 2, false, 1],
-  [9, 6, 0, 1, true, 1],
+  null, // level 1 is hand-made below
+  [3, 3, 2, true, 99, 0],
+  [3, 4, 3, true, 99, 0],
+  [4, 3, 3, true, 99, 0],
+  [4, 4, 3, true, 99, 0],
+  [4, 4, 2, true, 99, 0],
+  [4, 4, 3, true, 2, 0],   // 7: "?" tiles introduced
+  [5, 4, 3, true, 2, 0],
+  [5, 4, 2, true, 2, 0],
+  [5, 4, 3, true, 99, 1],  // 10: bubble introduced
+  [5, 4, 2, true, 2, 1],
+  [6, 4, 3, true, 2, 0],
+  [6, 4, 2, true, 2, 1],
+  [6, 5, 3, true, 1, 1],
+  [6, 5, 2, true, 1, 0],
+  // ---- challenge ----
+  [6, 5, 2, true, 1, 0],
+  [7, 5, 2, true, 1, 1],
+  [7, 5, 2, false, 1, 0],  // 18: locked pockets introduced
+  [7, 5, 2, false, 1, 1],
+  [8, 5, 2, true, 1, 0],
+  [7, 5, 2, false, 1, 0],
+  [8, 5, 2, false, 1, 1],
+  [8, 5, 1, true, 1, 1],
+  [8, 6, 2, false, 1, 1],
+  [8, 6, 2, false, 1, 0],
+  [9, 5, 2, false, 1, 1],
+  [9, 5, 1, true, 1, 1],
+  [9, 6, 2, false, 1, 1],
+  [9, 6, 2, false, 1, 0],
+  [9, 6, 1, true, 1, 0],
+  [8, 5, 2, false, 1, 0],
+  [8, 6, 1, true, 1, 1],
+  [9, 5, 2, false, 1, 0],
+  [9, 6, 2, false, 1, 1],
+  [9, 5, 1, true, 1, 0],
+  [8, 6, 2, false, 1, 0],
+  [9, 6, 1, true, 1, 1],
+  [9, 6, 2, false, 1, 0],
+  [9, 5, 1, false, 1, 1],
+  [9, 6, 1, false, 1, 1],
 ];
 
-function rng(seed) {
-  return () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 2 ** 32; };
-}
-
-function solve(start, lv, limit = 300000, jitter = null) {
-  const seen = new Set();
-  let nodes = 0;
-  const path = [];
-  function score(s) { // prefer states with more sorted tiles
-    let sc = 0;
-    for (const c of s.cols) sc += frontGroup(c) === c.length ? c.length * 2 : frontGroup(c);
-    return sc - s.pockets.filter(p => p != null).length * 2;
-  }
-  function dfs(s) {
-    if (isWon(s, lv)) return true;
-    if (++nodes > limit) return false;
-    const k = key(s);
-    if (seen.has(k)) return false;
-    seen.add(k);
-    const next = legalMoves(s, lv).map(m => ({ m, n: applyMove(s, m, lv) }));
-    next.sort((a, b) => score(b.n) - score(a.n) + (jitter ? (jitter() - .5) * 3 : 0));
-    for (const { m, n } of next) {
-      path.push(m);
-      if (dfs(n)) return true;
-      path.pop();
-    }
-    return false;
-  }
-  const ok = dfs(start);
-  return ok ? { moves: path.length, nodes } : null;
-}
-
 const levels = [];
-CONFIG.forEach(([types, per, empty, pockets, pocketReturn, reveal], idx) => {
-  const lv = { cap: per + 1, per, pocketReturn };
-  if (idx < 0) return;
-  for (let seed = 1; seed < 5000; seed++) {
-    const r = rng(seed * 7919 + idx * 104729);
-    const tiles = [];
-    for (let t = 0; t < types; t++) for (let i = 0; i < per; i++) tiles.push('abcdefghijkl'[t]);
-    for (let i = tiles.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [tiles[i], tiles[j]] = [tiles[j], tiles[i]]; }
-    const cols = [];
-    for (let c = 0; c < types; c++) cols.push(tiles.slice(c * per, c * per + per));
-    for (let e = 0; e < empty; e++) cols.push([]);
-    // skip boards that start with any column already sorted or too easy
-    if (cols.some(c => c.length && c.every(t => t === c[0]))) continue;
-    const start = { cols, pockets: Array(pockets).fill(null) };
-    const res = solve(start, { ...lv });
-    if (!res) continue;
-    if (res.moves < types * 2) continue;
-    let par = res.moves;
-    for (let t = 1; t <= 40; t++) { const r2 = solve(start, lv, 60000, rng(t * 31 + seed)); if (r2 && r2.moves < par) par = r2.moves; }
-    res.moves = par;
-    levels.push({ n: idx + 1, cols: cols.map(c => c.join('')), pockets, pocketReturn, reveal, per, cap: lv.cap, par: res.moves });
-    console.log(`L${idx + 1}: seed ${seed}, solved in ${res.moves} moves (${res.nodes} nodes)`);
-    return;
-  }
-  throw new Error('No solvable board for level ' + (idx + 1));
+CONFIG.forEach((c, idx) => {
+  if (!c) return;
+  const [types, per, pockets, pocketReturn, reveal, bubbles] = c;
+  const lv = generate({ types, per, pockets, pocketReturn, reveal, bubbles }, idx);
+  if (!lv) throw new Error('No solvable board for level ' + (idx + 1));
+  levels.push({ n: idx + 1, ...lv });
+  console.log(`L${idx + 1}: par ${lv.par}`);
 });
 
 // Level 1 is hand-made: a 4-move tutorial (use a pocket once, clear all three sets)
-levels[0] = { n: 1, cols: ['aab', 'bbc', 'cca'], pockets: 3, pocketReturn: true, reveal: 99, per: 3, cap: 4, par: 4 };
+levels.unshift({ n: 1, cols: ['aab', 'bbc', 'cca'], pockets: 3, pocketReturn: true, reveal: 99, per: 3, cap: 4, par: 4 });
 
 writeFileSync(new URL('../levels.js', import.meta.url),
-  '// Generated by tools/gen-levels.mjs — do not edit by hand\nexport const LEVELS = ' + JSON.stringify(levels, null, 1) + ';\n');
+  '// Generated by tools/gen-levels.mjs — do not edit by hand\nexport const LEVELS = ' + JSON.stringify(levels) + ';\n');

@@ -14,3 +14,5 @@
 **v2 (2026-11-27):** harder levels (no empty columns, 1–2 pockets, more hidden tiles); finished creature sets clear off the board, and the board is won when empty; 1–3 stars vs a solver par; original cartoon SVG creatures; effects (land/flip/clear animations, particles, combo text, confetti, generated sounds, haptics).
 
 **Not yet:** ads, purchases, final art from the design team.
+
+**v3 (2026-11-27):** bubble wildcard tile (stacks with anything, completes any set); drag-to-move with arc fly animation; generated ocean music + ASMR sounds (toggles on home); 40 levels, 1–15 fail-free onboarding (unlimited undo, free rewind, tips, guided level 1); home screen; daily puzzle generated in-browser from the date with a day streak; 5-win streak → treasure chest with a decoration; aquarium meta (cleared sets add creatures, decorations draggable, collection of 12).

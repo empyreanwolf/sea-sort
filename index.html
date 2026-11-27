@@ -3,19 +3,22 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-<meta name="theme-color" content="#0b4f7a">
+<meta name="theme-color" content="#0a3d66">
 <title>Sea Sort</title>
 <link rel="stylesheet" href="style.css">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🐠</text></svg>">
 </head>
 <body>
 <header>
-  <button id="btnLevels" class="icon" aria-label="Levels">☰</button>
+  <button id="btnHome" class="icon" aria-label="Menu">☰</button>
   <div class="title"><span id="lvlName">Level 1</span><small id="lvlRule"></small></div>
-  <div class="right"><button id="btnSound" class="icon" aria-label="Sound">🔊</button><button id="btnRestart" class="icon" aria-label="Restart">↻</button></div>
+  <button id="btnRestart" class="icon" aria-label="Restart">↻</button>
 </header>
 
+<div id="streakBar"></div>
 <div id="progressWrap"><div id="progress"></div></div>
+<div id="tip" hidden></div>
+
 <section id="pocketBar">
   <div class="label">Pockets</div>
   <div id="pockets"></div>
@@ -26,23 +29,52 @@
 <footer>
   <button id="btnUndo">↶ Undo <span id="undoLeft"></span></button>
   <button id="btnFlip" class="secondary">⇅ Flip <small>beta</small></button>
-  <div id="moves">Moves 0</div>
+  <div id="moves"></div>
 </footer>
+
+<!-- Home -->
+<div id="home" class="screen" hidden>
+  <div class="homeInner">
+    <div class="logo"><span id="logoFish"></span><h1>Sea Sort</h1></div>
+    <button id="hPlay" class="big">▶ Play <span id="hLevel"></span></button>
+    <button id="hDaily" class="big daily">📅 Daily Puzzle <span id="hDailyInfo"></span></button>
+    <button id="hAquarium" class="big aqua">🐠 My Aquarium <span id="hAquaInfo"></span></button>
+    <button id="hLevels" class="secondary">All levels</button>
+    <div class="toggles">
+      <button id="tMusic" class="secondary"></button>
+      <button id="tSound" class="secondary"></button>
+    </div>
+    <button id="hClose" class="secondary">Back to game</button>
+  </div>
+</div>
+
+<!-- Aquarium -->
+<div id="aquarium" class="screen" hidden>
+  <div class="aqHead">
+    <button id="aqBack" class="icon dark" aria-label="Back">←</button>
+    <h2>My Aquarium</h2>
+    <span></span>
+  </div>
+  <div id="tank"><div id="sand"></div></div>
+  <p class="aqHint">Every set you clear adds a creature. Win streak chests bring decorations — drag them to rearrange.</p>
+  <div id="collection"></div>
+</div>
+
+<div id="levelPicker" class="screen" hidden>
+  <div class="card">
+    <h2>Levels</h2>
+    <div id="levelGrid"></div>
+    <button id="btnClosePicker" class="secondary">Close</button>
+  </div>
+</div>
 
 <div id="overlay" hidden>
   <div class="card">
     <div id="ovEmoji" class="big"></div>
     <h2 id="ovTitle"></h2>
     <p id="ovText"></p>
+    <div id="ovExtra"></div>
     <div id="ovBtns"></div>
-  </div>
-</div>
-
-<div id="levelPicker" hidden>
-  <div class="card">
-    <h2>Levels</h2>
-    <div id="levelGrid"></div>
-    <button id="btnClosePicker" class="secondary">Close</button>
   </div>
 </div>
 
