@@ -111,3 +111,11 @@ header .icon { width: 40px; height: 40px; font-size: 19px; }
 #sea i:nth-child(5) { left: 66%; animation-delay: 4.5s; } #sea i:nth-child(6) { left: 79%; animation-delay: 7.5s; width: 7px; height: 7px; }
 #sea i:nth-child(7) { left: 90%; animation-delay: 2s; } #sea i:nth-child(8) { left: 45%; animation-delay: 5s; width: 5px; height: 5px; }
 @keyframes rise { to { transform: translateY(-110vh) translateX(20px); } }
+#btnFlip { padding: 12px 14px; }
+#btnFlip small { font-size: 10px; opacity: .7; text-transform: uppercase; }
+#board.flipping { animation: boardFlip .5s ease-in-out; }
+@keyframes boardFlip { 0% { transform: rotateX(0); } 50% { transform: rotateX(90deg) scale(.95); } 100% { transform: rotateX(0); } }
+footer { gap: 8px; }
+#moves { font-size: 14px; text-align: right; }
+footer button { white-space: nowrap; }
+#moves small { opacity: .75; font-size: 12px; }

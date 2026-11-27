@@ -161,7 +161,7 @@ function check() {
   if (!anyMove()) {
     over = true;
     sfx('lose'); buzz(150);
-    const btns = [['Try again', () => load(lv.n)]];
+    const btns = [['Try again', () => load(lv.n)], ['⇅ Flip the board (beta)', () => { $('overlay').hidden = true; over = false; flip('button'); }, true]];
     if (undos > 0 && history.length) btns.unshift([`Undo (${undos} left)`, () => { $('overlay').hidden = true; undo(); }]);
     showOverlay('🫧', 'Out of moves', 'No tile can stack and the pockets are full.', btns);
   }
@@ -216,7 +216,7 @@ function render() {
   const left = cols.reduce((n, c) => n + c.length, 0) + pockets.filter(x => x != null).length;
   const total = lv.cols.join('').length;
   $('progress').style.width = (100 * (total - left) / total) + '%';
-  $('moves').textContent = `Moves ${moves} · ★★★ ≤ ${lv.par}`;
+  $('moves').innerHTML = `Moves ${moves}<br><small>★★★ ≤ ${lv.par}</small>`;
   $('undoLeft').textContent = `(${undos})`;
   $('btnUndo').disabled = !history.length || undos <= 0 || over;
   $('btnSound').textContent = muted ? '🔇' : '🔊';
@@ -322,6 +322,41 @@ function sfx(name) {
     })[name]();
   } catch { /* audio unavailable */ }
 }
+
+// ---------- beta: flip every column (button, or turn the phone upside down) ----------
+function flip(source) {
+  if (over || busy) return;
+  if (!cols.some(c => c.length > 1)) { toast('Nothing to flip'); return; }
+  history.push(snapshot());
+  sel = null; combo = 0; moves++;
+  cols = cols.map(c => c.slice().reverse());
+  fx = { flip: [] };
+  cols.forEach((c, j) => { if (c.length && c[c.length - 1].h) { c[c.length - 1].h = false; fx.flip.push(j); } });
+  const b = $('board'); b.classList.remove('flipping'); void b.offsetWidth; b.classList.add('flipping');
+  sfx('flip'); setTimeout(() => sfx('drop'), 150); buzz([15, 40, 15]);
+  if (source === 'tilt') toast('Flipped!');
+  render(); check();
+}
+let tiltArmed = true, tiltOn = false;
+function startTilt() {
+  if (tiltOn) return;
+  tiltOn = true;
+  addEventListener('deviceorientation', e => {
+    if (e.beta == null) return;
+    if (tiltArmed && e.beta < -50) { tiltArmed = false; flip('tilt'); }
+    else if (!tiltArmed && e.beta > 25) tiltArmed = true;
+  });
+}
+async function enableTilt() {
+  try {
+    if (typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission) {
+      if (await DeviceOrientationEvent.requestPermission() !== 'granted') return;
+    }
+    startTilt();
+  } catch { /* no sensor */ }
+}
+if (typeof DeviceOrientationEvent !== 'undefined' && !DeviceOrientationEvent.requestPermission) startTilt();
+$('btnFlip').onclick = () => { enableTilt(); flip('button'); };
 
 $('btnUndo').onclick = undo;
 $('btnRestart').onclick = () => load(lv.n);
