@@ -2,6 +2,7 @@ import { LEVELS } from './levels.js';
 import { canDrop, isComplete, BUBBLE } from './rules.js';
 import { generate } from './levelgen.js';
 import { svgFor, DECOR, decorSvg } from './art.js';
+import { SCENERY } from './scenery.js';
 import { WORLDS, LEVELS_PER_WORLD, worldForLevel, worldIndexForLevel, tileArt, tileSvg } from './themes.js';
 import { audio, sfx, startMusic, stopMusic } from './audio.js';
 import { burst, confetti, floatText } from './fx.js';
@@ -37,6 +38,7 @@ const onboarding = () => !lv.daily && lv.n <= ONBOARDING;
 function applyWorld(w) {
   world = w;
   document.body.style.background = w.bg;
+  $('scenery').innerHTML = SCENERY[w.id] || '';
   document.body.dataset.fx = w.fx;
   document.querySelector('meta[name=theme-color]').content = w.bg.match(/#[0-9a-f]{6}/i)[0];
 }
@@ -65,7 +67,7 @@ function loadLevel(n) {
 function worldSplash(wi) {
   const w = WORLDS[wi];
   const box = document.createElement('div'); box.className = 'worldSplash'; box.style.background = w.bg;
-  const tiles = 'abcde'.split('').map((t, k) => `<div class="wsTile" style="background:${tileArt(w, t).bg};animation-delay:${.25 + k * .08}s">${tileSvg(w, t)}</div>`).join('');
+  const tiles = 'abcde'.split('').map((t, k) => `<div class="wsTile" style="--c:${tileArt(w, t).bg};animation-delay:${.25 + k * .08}s">${tileSvg(w, t)}</div>`).join('');
   box.innerHTML = `<div class="wsInner"><small>World ${wi + 1} of ${WORLDS.length}</small><h1>${w.icon} ${w.name}</h1><div class="wsTiles">${tiles}</div><button>Let's go!</button></div>`;
   document.body.appendChild(box);
   sfx('chest'); confetti(50);
@@ -457,7 +459,7 @@ if (typeof DeviceOrientationEvent !== 'undefined') {
 function tileEl(x) {
   const d = document.createElement('div');
   if (x.h) { d.className = 'tile hidden'; d.innerHTML = '<span>?</span>'; }
-  else { d.className = 'tile' + (x.t === BUBBLE ? ' bubble' : ''); d.innerHTML = tileSvg(world, x.t); d.style.background = tileArt(world, x.t).bg; }
+  else { d.className = 'tile' + (x.t === BUBBLE ? ' bubble' : ''); d.innerHTML = tileSvg(world, x.t); d.style.setProperty('--c', tileArt(world, x.t).bg); }
   return d;
 }
 
@@ -467,6 +469,10 @@ function render() {
   const b = $('board'); b.innerHTML = '';
   b.style.setProperty('--cols', cols.length);
   b.style.setProperty('--cap', lv.cap);
+  // size tiles from the real column width so tubes always fit their tiles
+  const colW = Math.min(74, (b.clientWidth - (cols.length - 1) * 5) / cols.length);
+  const tile = Math.max(28, Math.min(62, colW - 8));
+  b.style.setProperty('--tile', tile + 'px');
   cols.forEach((c, i) => {
     const col = document.createElement('div');
     col.className = 'col' + (tg.has('c' + i) ? ' target' : '');
