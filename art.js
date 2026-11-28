@@ -1,9 +1,9 @@
 // Original cute cartoon sea creatures (SVG, 100x100). Placeholder art until the design team's PNGs arrive.
-const eye = (x, y, r = 7) =>
+export const eye = (x, y, r = 7) =>
   `<circle cx="${x}" cy="${y}" r="${r}" fill="#1d1d2b"/><circle cx="${x + r * .35}" cy="${y - r * .35}" r="${r * .38}" fill="#fff"/>`;
-const blush = (x, y) => `<ellipse cx="${x}" cy="${y}" rx="6" ry="3.5" fill="#ff7a9a" opacity=".55"/>`;
-const smile = (x, y, w = 8) => `<path d="M${x - w / 2} ${y} q${w / 2} ${w * .6} ${w} 0" stroke="#1d1d2b" stroke-width="3" fill="none" stroke-linecap="round"/>`;
-const O = 'stroke="#1d1d2b" stroke-width="3" stroke-linejoin="round"';
+export const blush = (x, y) => `<ellipse cx="${x}" cy="${y}" rx="6" ry="3.5" fill="#ff7a9a" opacity=".55"/>`;
+export const smile = (x, y, w = 8) => `<path d="M${x - w / 2} ${y} q${w / 2} ${w * .6} ${w} 0" stroke="#1d1d2b" stroke-width="3" fill="none" stroke-linecap="round"/>`;
+export const O = 'stroke="#1d1d2b" stroke-width="3" stroke-linejoin="round"';
 
 export const ART = {
   // yellow fish

@@ -1,7 +1,8 @@
 import { LEVELS } from './levels.js';
 import { canDrop, isComplete, BUBBLE } from './rules.js';
 import { generate } from './levelgen.js';
-import { ART, svgFor, DECOR, decorSvg } from './art.js';
+import { svgFor, DECOR, decorSvg } from './art.js';
+import { WORLDS, LEVELS_PER_WORLD, worldForLevel, worldIndexForLevel, tileArt, tileSvg } from './themes.js';
 import { audio, sfx, startMusic, stopMusic } from './audio.js';
 import { burst, confetti, floatText } from './fx.js';
 import { openAquarium, closeAquarium, renderCollection, pickDecoration } from './aquarium.js';
@@ -28,18 +29,26 @@ const store = {
 audio.music = store.get('music', true);
 audio.sound = store.get('sound', true);
 
+let world = WORLDS[0];
 let lv, cols, pockets, sel, history, undos, moves, over, busy, combo, hintOn, flipFx;
 const onboarding = () => !lv.daily && lv.n <= ONBOARDING;
 
 // ---------- level setup ----------
+function applyWorld(w) {
+  world = w;
+  document.body.style.background = w.bg;
+  document.body.dataset.fx = w.fx;
+  document.querySelector('meta[name=theme-color]').content = w.bg.match(/#[0-9a-f]{6}/i)[0];
+}
 function setup(level) {
   lv = level;
+  applyWorld(lv.daily ? lv.world : worldForLevel(lv.n));
   cols = lv.cols.map(s => [...s].map((t, i) => ({ t, h: i < s.length - lv.reveal })));
   pockets = Array(lv.pockets).fill(null);
   sel = null; history = []; undos = onboarding() ? Infinity : UNDO_PER_LEVEL; moves = 0; over = false; busy = false; combo = 0;
   hintOn = !lv.daily && lv.n === 1; flipFx = [];
-  $('lvlName').textContent = lv.daily ? 'Daily Puzzle' : 'Level ' + lv.n;
-  $('lvlRule').textContent = (lv.daily ? lv.dateLabel + ' · ' : '') + `${lv.pockets} pocket${lv.pockets > 1 ? 's' : ''}` + (lv.pocketReturn ? '' : ' · locked');
+  $('lvlName').textContent = lv.daily ? 'Daily Puzzle' : `${world.icon} Level ${lv.n}`;
+  $('lvlRule').textContent = (lv.daily ? lv.dateLabel + ' · ' : world.name + ' · ') + `${lv.pockets} pocket${lv.pockets > 1 ? 's' : ''}` + (lv.pocketReturn ? '' : ' · locked');
   $('overlay').hidden = true;
   const tip = lv.daily ? (store.get('seenDailyTip', false) ? '' : 'A new puzzle every day — come back tomorrow to grow your streak 🔥') : TIPS[lv.n];
   if (lv.daily) store.set('seenDailyTip', true);
@@ -48,7 +57,20 @@ function setup(level) {
   $('tip').hidden = !tipText; $('tip').textContent = tipText || '';
   render();
 }
-function loadLevel(n) { store.set('current', n); store.set('mode', 'level'); setup(LEVELS[n - 1]); }
+function loadLevel(n) {
+  store.set('current', n); store.set('mode', 'level'); setup(LEVELS[n - 1]);
+  const wi = worldIndexForLevel(n), seen = store.get('seenWorlds', []);
+  if (!seen.includes(wi)) { seen.push(wi); store.set('seenWorlds', seen); worldSplash(wi); }
+}
+function worldSplash(wi) {
+  const w = WORLDS[wi];
+  const box = document.createElement('div'); box.className = 'worldSplash'; box.style.background = w.bg;
+  const tiles = 'abcde'.split('').map((t, k) => `<div class="wsTile" style="background:${tileArt(w, t).bg};animation-delay:${.25 + k * .08}s">${tileSvg(w, t)}</div>`).join('');
+  box.innerHTML = `<div class="wsInner"><small>World ${wi + 1} of ${WORLDS.length}</small><h1>${w.icon} ${w.name}</h1><div class="wsTiles">${tiles}</div><button>Let's go!</button></div>`;
+  document.body.appendChild(box);
+  sfx('chest'); confetti(50);
+  box.querySelector('button').onclick = () => { box.classList.add('out'); setTimeout(() => box.remove(), 300); };
+}
 
 function todayKey(d = new Date()) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 function loadDaily() {
@@ -62,7 +84,8 @@ function loadDaily() {
   }
   const d = new Date();
   store.set('mode', 'daily');
-  setup({ ...cached.lv, daily: true, n: 'D', date: key, dateLabel: d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) });
+  const dayNum = Math.floor(new Date(key + 'T00:00:00').getTime() / 864e5);
+  setup({ ...cached.lv, daily: true, n: 'D', date: key, world: WORLDS[dayNum % WORLDS.length], dateLabel: d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) });
 }
 
 // ---------- helpers ----------
@@ -227,10 +250,11 @@ function clearColumn(j) {
   const t = setType(cols[j]);
   setTimeout(() => {
     const r = colEl.getBoundingClientRect();
-    burst(r.left + r.width / 2, r.top + r.height * .7, ART[t].bg, 30);
+    burst(r.left + r.width / 2, r.top + r.height * .7, tileArt(world, t).bg, 30);
     floatText(PRAISE[Math.min(combo - 1, PRAISE.length - 1)] + (combo > 1 ? ` x${combo}` : ''), r.left + r.width / 2, r.top + r.height * .45);
     sfx('clear'); buzz([20, 30, 20]);
-    const coll = store.get('aq', {}); coll[t] = (coll[t] || 0) + 1; store.set('aq', coll);
+    if (world.id === 'ocean') { const coll = store.get('aq', {}); coll[t] = (coll[t] || 0) + 1; store.set('aq', coll); }
+    else { const al = store.get('album', {}); al[world.id] = al[world.id] || {}; al[world.id][t] = (al[world.id][t] || 0) + 1; store.set('album', al); }
     cols[j] = [];
     busy = false;
     render(); check();
@@ -433,7 +457,7 @@ if (typeof DeviceOrientationEvent !== 'undefined') {
 function tileEl(x) {
   const d = document.createElement('div');
   if (x.h) { d.className = 'tile hidden'; d.innerHTML = '<span>?</span>'; }
-  else { d.className = 'tile' + (x.t === BUBBLE ? ' bubble' : ''); d.innerHTML = svgFor(x.t); d.style.background = ART[x.t].bg; }
+  else { d.className = 'tile' + (x.t === BUBBLE ? ' bubble' : ''); d.innerHTML = tileSvg(world, x.t); d.style.background = tileArt(world, x.t).bg; }
   return d;
 }
 
@@ -506,7 +530,7 @@ function showOverlay(emoji, title, text, btns, stars, extra) {
 // ---------- screens ----------
 function showHome() {
   const cur = store.get('current', 1);
-  $('hLevel').textContent = 'Level ' + cur;
+  $('hLevel').textContent = `${worldForLevel(cur).icon} Level ${cur}`;
   const done = store.get('dailyDone', {})[todayKey()];
   const ds = store.get('dailyStreak', 0);
   $('hDailyInfo').textContent = done ? '✓ done' : ds ? `🔥 ${ds}` : 'new!';
@@ -525,6 +549,14 @@ function showAquarium() {
   const decos = store.get('deco', []);
   openAquarium($('tank'), store.get('aq', {}), decos, (idx, x) => { const d = store.get('deco', []); if (d[idx]) { d[idx].x = x; store.set('deco', d); } });
   renderCollection($('collection'), store.get('aq', {}));
+  const al = store.get('album', {}), box = $('album'); box.innerHTML = '';
+  WORLDS.slice(1).forEach(w => {
+    const got = al[w.id] || {};
+    const row = document.createElement('div'); row.className = 'albumRow';
+    row.innerHTML = `<div class="albumHead">${w.icon} ${w.name} <span>${Object.keys(got).length}/9</span></div><div class="albumTiles">` +
+      'abcdefghi'.split('').map(t => `<div class="coll${got[t] ? '' : ' locked'}" style="${got[t] ? 'background:' + tileArt(w, t).bg : ''}">${tileSvg(w, t)}<b>${got[t] ? '×' + got[t] : '?'}</b></div>`).join('') + '</div>';
+    box.appendChild(row);
+  });
 }
 
 function openPicker() {
@@ -533,6 +565,11 @@ function openPicker() {
   const g = $('levelGrid'); g.innerHTML = '';
   const unlocked = Math.max(1, ...Object.keys(stars).map(Number).map(n => n + 1));
   LEVELS.forEach(l => {
+    if ((l.n - 1) % LEVELS_PER_WORLD === 0) {
+      const w = worldForLevel(l.n), h = document.createElement('div');
+      h.className = 'worldHead'; h.style.background = w.bg; h.textContent = `${w.icon} ${w.name}`;
+      g.appendChild(h);
+    }
     const bt = document.createElement('button');
     bt.innerHTML = `${l.n}<small>${stars[l.n] ? '★'.repeat(stars[l.n]) : '&nbsp;'}</small>`;
     bt.disabled = l.n > unlocked;

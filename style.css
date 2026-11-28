@@ -188,3 +188,43 @@ button.aqua { background: #45d0c2; color: #00302b; }
 .chestCard button.secondary { background: #e8eef4; color: #123; }
 /* tilt lean (separate from transform so it never fights the animations) */
 #board .tile { translate: var(--lean, 0) 0; transition: translate .25s ease-out, transform .15s; }
+
+/* ---------- worlds ---------- */
+body { transition: background .6s; text-shadow: 0 1px 2px rgba(0,0,0,.18); }
+.worldSplash { position: fixed; inset: 0; z-index: 45; display: grid; place-items: center; animation: fade .3s; }
+.worldSplash.out { animation: fade .3s reverse forwards; }
+.wsInner { text-align: center; padding: 24px; }
+.wsInner small { font-weight: 700; opacity: .85; letter-spacing: .1em; text-transform: uppercase; }
+.wsInner h1 { font-size: 40px; margin: 8px 0 20px; text-shadow: 0 4px 0 rgba(0,0,0,.2); animation: starIn .6s both cubic-bezier(.3,1.8,.5,1); }
+.wsTiles { display: flex; gap: 8px; justify-content: center; margin-bottom: 28px; }
+.wsTile { width: 58px; height: 58px; border-radius: 14px; display: grid; place-items: center; box-shadow: 0 4px 0 rgba(0,0,0,.2); animation: dropTile .6s both cubic-bezier(.3,1.6,.5,1); }
+.wsTile svg { width: 86%; height: 86%; }
+@keyframes dropTile { from { transform: translateY(-120px); opacity: 0; } }
+.wsInner button { padding: 16px 40px; font-size: 20px; }
+#levelGrid .worldHead { grid-column: 1 / -1; color: #fff; font-weight: 800; border-radius: 10px; padding: 6px 10px; text-align: left; margin-top: 6px; }
+#levelGrid { max-height: 60vh; overflow-y: auto; }
+#aquarium { overflow-y: auto; }
+#tank { flex: none; height: 46vh; }
+.albumTitle { margin: 16px 0 6px; width: 100%; }
+#album { width: 100%; display: flex; flex-direction: column; gap: 10px; padding-bottom: 20px; }
+.albumHead { font-weight: 800; margin-bottom: 4px; display: flex; justify-content: space-between; }
+.albumTiles { display: grid; grid-template-columns: repeat(9, 1fr); gap: 4px; }
+.albumTiles .coll b { font-size: 9px; }
+
+/* ambient effects per world */
+#sea i { animation-name: rise; }
+body[data-fx=sprinkles] #sea i { border: 0; width: 5px !important; height: 14px !important; border-radius: 3px; background: #fff; opacity: .7; animation-name: fall; }
+body[data-fx=sprinkles] #sea i:nth-child(2n) { background: #ffd23f; } body[data-fx=sprinkles] #sea i:nth-child(3n) { background: #45d0c2; }
+body[data-fx=snow] #sea i { border: 0; background: #fff; opacity: .85; animation-name: fall; }
+body[data-fx=leaves] #sea i { border: 0; width: 14px !important; height: 8px !important; border-radius: 0 100% 0 100%; background: #7bd35b; opacity: .7; animation-name: fall; }
+body[data-fx=stars] #sea i { border: 0; background: #fff; width: 3px !important; height: 3px !important; animation: twinkle 2.4s ease-in-out infinite; top: calc(var(--y, 10) * 1%); bottom: auto; }
+body[data-fx=stars] #sea i:nth-child(1) { --y: 8; } body[data-fx=stars] #sea i:nth-child(2) { --y: 22; } body[data-fx=stars] #sea i:nth-child(3) { --y: 14; }
+body[data-fx=stars] #sea i:nth-child(4) { --y: 40; } body[data-fx=stars] #sea i:nth-child(5) { --y: 30; } body[data-fx=stars] #sea i:nth-child(6) { --y: 55; }
+body[data-fx=stars] #sea i:nth-child(7) { --y: 70; } body[data-fx=stars] #sea i:nth-child(8) { --y: 5; }
+body[data-fx=embers] #sea i { border: 0; background: #ffb347; box-shadow: 0 0 6px #ff7b39; width: 4px !important; height: 4px !important; }
+body[data-fx=clouds] #sea i { border: 0; background: #fff; opacity: .55; width: 60px !important; height: 22px !important; border-radius: 20px; top: calc(var(--y, 10) * 1%); bottom: auto; animation: drift 30s linear infinite; }
+body[data-fx=clouds] #sea i:nth-child(n+4) { display: none; }
+body[data-fx=clouds] #sea i:nth-child(1) { --y: 6; } body[data-fx=clouds] #sea i:nth-child(2) { --y: 16; animation-duration: 40s; } body[data-fx=clouds] #sea i:nth-child(3) { --y: 26; animation-duration: 50s; }
+@keyframes fall { from { transform: translateY(-110vh) rotate(0); } to { transform: translateY(10vh) rotate(360deg); } }
+@keyframes twinkle { 50% { opacity: .2; transform: scale(.5); } }
+@keyframes drift { from { transform: translateX(-120px); } to { transform: translateX(110vw); } }

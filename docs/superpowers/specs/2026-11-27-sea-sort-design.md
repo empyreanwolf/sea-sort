@@ -16,3 +16,5 @@
 **Not yet:** ads, purchases, final art from the design team.
 
 **v3 (2026-11-27):** bubble wildcard tile (stacks with anything, completes any set); drag-to-move with arc fly animation; generated ocean music + ASMR sounds (toggles on home); 40 levels, 1–15 fail-free onboarding (unlimited undo, free rewind, tips, guided level 1); home screen; daily puzzle generated in-browser from the date with a day streak; 5-win streak → treasure chest with a decoration; aquarium meta (cleared sets add creatures, decorations draggable, collection of 12).
+
+**Worlds (2026-11-28):** 8 worlds × 5 levels — Coral Reef, Candy Land, Sunny Farm, Star Galaxy, Wild Jungle, Snow Peak, Dino Valley, Fruit Fiesta. Each has its own 9 original SVG tiles, background gradient and ambient effect (bubbles, sprinkles, clouds, stars, leaves, snow, embers). World intro splash on first entry; level picker grouped by world; daily puzzle rotates world by date; Coral Reef sets feed the aquarium, other worlds fill a sticker album.
