@@ -186,3 +186,5 @@ button.aqua { background: #45d0c2; color: #00302b; }
 @keyframes prizeIn { from { transform: scale(0) rotate(-90deg); } }
 .chestCard small { opacity: .7; }
 .chestCard button.secondary { background: #e8eef4; color: #123; }
+/* tilt lean (separate from transform so it never fights the animations) */
+#board .tile { translate: var(--lean, 0) 0; transition: translate .25s ease-out, transform .15s; }

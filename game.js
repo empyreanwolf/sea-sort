@@ -43,7 +43,9 @@ function setup(level) {
   $('overlay').hidden = true;
   const tip = lv.daily ? (store.get('seenDailyTip', false) ? '' : 'A new puzzle every day — come back tomorrow to grow your streak 🔥') : TIPS[lv.n];
   if (lv.daily) store.set('seenDailyTip', true);
-  $('tip').hidden = !tip; $('tip').textContent = tip || '';
+  let tipText = tip;
+  if (!tipText && !lv.daily && lv.n >= 3 && !store.get('seenRotateTip', false)) { store.set('seenRotateTip', true); tipText = '📱 New! Turn your phone upside down and back — the tiles fall and every column flips.'; }
+  $('tip').hidden = !tipText; $('tip').textContent = tipText || '';
   render();
 }
 function loadLevel(n) { store.set('current', n); store.set('mode', 'level'); setup(LEVELS[n - 1]); }
@@ -257,14 +259,14 @@ function check() {
     if (onboarding()) {
       showOverlay('🫧', 'Stuck!', 'No worries — rewind as many moves as you like.', [
         ['↶ Rewind (free)', () => { $('overlay').hidden = true; undo(); }],
-        ['⇅ Flip the board (beta)', () => { $('overlay').hidden = true; over = false; flip(); }, true],
+        ['📱 Flip the board', () => { $('overlay').hidden = true; over = false; flip(); }, true],
         ['Restart', () => loadLevel(lv.n), true]]);
       return;
     }
     const lost = !lv.daily && store.get('winStreak', 0) > 0;
     if (!lv.daily) store.set('winStreak', 0);
     const btns = [['Try again', () => (lv.daily ? setup(lv) : loadLevel(lv.n))],
-      ['⇅ Flip the board (beta)', () => { $('overlay').hidden = true; over = false; flip(); }, true]];
+      ['📱 Flip the board', () => { $('overlay').hidden = true; over = false; flip(); }, true]];
     if (undos > 0 && history.length) btns.unshift([`↶ Undo (${undos} left)`, () => { $('overlay').hidden = true; undo(); }]);
     showOverlay('🫧', 'Out of moves', 'No creature can stack and the pockets are full.' + (lost ? ' Your win streak was reset.' : ''), btns);
     render();
@@ -324,38 +326,108 @@ function undo() {
   undos--; sel = null; over = false; flipFx = []; hintOn = false; sfx('undo'); render();
 }
 
-// ---------- beta: flip every column (button, or turn the phone upside down) ----------
+// ---------- rotate the phone to flip the board (tiles fall with gravity) ----------
+const G_FALL = 'cubic-bezier(.55,0,1,.45)';   // accelerating fall
+const G_BOUNCE = 'cubic-bezier(0,.55,.45,1)'; // decelerating rise
+let upsideDown = false, pendingFlip = false;
+
+// Phase 1 — phone turned upside down: every stack slides to the far end of its column (the new "down").
+function fallToTop() {
+  [...$('board').children].forEach((col, j) => {
+    const tiles = [...col.querySelectorAll('.tile')];
+    if (!tiles.length) return;
+    const cr = col.getBoundingClientRect(), top = tiles[tiles.length - 1].getBoundingClientRect();
+    const gap = top.top - cr.top - 4;
+    if (gap < 2) return;
+    tiles.slice().reverse().forEach((t, k) => t.animate([
+      { transform: 'none', easing: G_FALL },
+      { transform: `translateY(${-gap}px) scaleY(.9)`, offset: .75, easing: G_BOUNCE },
+      { transform: `translateY(${-gap + 6}px)`, offset: .88, easing: G_FALL },
+      { transform: `translateY(${-gap}px)` },
+    ], { duration: 420 + gap * .6, delay: k * 35 + j * 15, fill: 'forwards' }));
+  });
+  sfx('flip'); buzz(20);
+}
+
+// Phase 2 — phone back upright: the columns are reversed and every tile drops back in from above.
+function dropIn() {
+  const cols$ = [...$('board').children];
+  let longest = 0;
+  cols$.forEach((col, j) => {
+    const tiles = [...col.querySelectorAll('.tile')];
+    const h = col.getBoundingClientRect().height;
+    tiles.forEach((t, k) => {
+      const delay = k * 70 + j * 25 + Math.random() * 30;
+      const dur = 520 + h * .25;
+      longest = Math.max(longest, delay + dur);
+      t.animate([
+        { transform: `translateY(${-h - 20}px)`, easing: G_FALL },
+        { transform: 'translateY(0) scale(1.06,.86)', offset: .62, easing: G_BOUNCE },
+        { transform: 'translateY(-14px)', offset: .78, easing: G_FALL },
+        { transform: 'translateY(0) scale(1.02,.95)', offset: .9 },
+        { transform: 'none' },
+      ], { duration: dur, delay, fill: 'backwards' });
+      if (k < 3 && j % 2 === 0) setTimeout(() => sfx('drop'), delay + dur * .62);
+    });
+  });
+  setTimeout(() => buzz([10, 30, 10, 30, 10]), 300);
+  return longest;
+}
+
 function flip(source) {
-  if (over || busy) return;
-  if (!cols.some(c => c.length > 1)) { toast('Nothing to flip'); return; }
+  if (over || busy) { render(); return; }
+  if (!cols.some(c => c.length > 1)) { render(); toast('Nothing to flip'); return; }
   history.push(JSON.stringify({ cols, pockets, moves, combo }));
   sel = null; combo = 0; moves++; hintOn = false;
   cols = cols.map(c => c.slice().reverse());
   flipFx = [];
   cols.forEach((c, j) => { if (c.length && c[c.length - 1].h) { c[c.length - 1].h = false; flipFx.push(j); } });
-  const b = $('board'); b.classList.remove('flipping'); void b.offsetWidth; b.classList.add('flipping');
-  sfx('flip'); setTimeout(() => sfx('drop'), 150); buzz([15, 40, 15]);
-  if (source === 'tilt') toast('Flipped!');
-  render(); check();
+  render();
+  busy = true;
+  const t = dropIn();
+  setTimeout(() => { busy = false; if (source === 'tilt') toast('Flipped!'); render(); check(); }, Math.min(t, 2200));
 }
-let tiltArmed = true, tiltOn = false;
+
+// Gentle "lean": tiles shift a little with left/right tilt so the board feels physical.
+let leanRaf = 0, leanX = 0;
+function lean(gamma) {
+  leanX = Math.max(-7, Math.min(7, gamma * .18));
+  if (!leanRaf) leanRaf = requestAnimationFrame(() => { leanRaf = 0; $('board').style.setProperty('--lean', leanX.toFixed(1) + 'px'); });
+}
+
+let tiltOn = false;
+let tiltListening = false, tiltGranted = !needsPermissionCheck();
+function needsPermissionCheck() { return typeof DeviceOrientationEvent !== 'undefined' && !!DeviceOrientationEvent.requestPermission; }
 function startTilt() {
-  if (tiltOn) return; tiltOn = true;
+  tiltOn = true;
+  if (tiltListening) return; tiltListening = true;
   addEventListener('deviceorientation', e => {
     if (e.beta == null) return;
-    if (tiltArmed && e.beta < -50) { tiltArmed = false; flip('tilt'); }
-    else if (!tiltArmed && e.beta > 25) tiltArmed = true;
+    if (!upsideDown) lean(e.gamma || 0);
+    if (!upsideDown && e.beta < -45) {
+      upsideDown = true;
+      pendingFlip = !over && !busy && $('overlay').hidden && $('home').hidden;
+      if (pendingFlip) fallToTop();
+    } else if (upsideDown && e.beta > 30) {
+      upsideDown = false;
+      if (pendingFlip) { pendingFlip = false; flip('tilt'); }
+    }
   });
 }
 async function enableTilt() {
   try {
     if (typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission) {
-      if (await DeviceOrientationEvent.requestPermission() !== 'granted') return;
+      if (await DeviceOrientationEvent.requestPermission() !== 'granted') return false;
     }
-    startTilt();
-  } catch { /* no sensor */ }
+    tiltGranted = true; startTilt(); return true;
+  } catch { return false; }
 }
-if (typeof DeviceOrientationEvent !== 'undefined' && !DeviceOrientationEvent.requestPermission) startTilt();
+const needsPermission = typeof DeviceOrientationEvent !== 'undefined' && !!DeviceOrientationEvent.requestPermission;
+// Listen straight away (works where no permission is needed), and ask for motion access on the first tap.
+if (typeof DeviceOrientationEvent !== 'undefined') {
+  startTilt();
+  if (needsPermission) addEventListener('pointerup', () => enableTilt(), { once: true });
+}
 
 // ---------- rendering ----------
 function tileEl(x) {
@@ -481,7 +553,10 @@ $('btnRestart').onclick = () => {
   if (!lv.daily && !onboarding() && moves > 0 && store.get('winStreak', 0) > 0) { store.set('winStreak', 0); toast('Restarted — win streak reset'); }
   lv.daily ? setup(lv) : loadLevel(lv.n);
 };
-$('btnFlip').onclick = () => { enableTilt(); flip('button'); };
+$('btnFlip').onclick = async () => {
+  if (needsPermission && !tiltGranted) { if (await enableTilt()) { toast('Now turn your phone upside down and back!'); return; } }
+  flip('button');
+};
 $('btnHome').onclick = showHome;
 $('hClose').onclick = hideHome;
 $('hPlay').onclick = () => { hideHome(); startMusic(); if (lv.daily) loadLevel(store.get('current', 1)); };
