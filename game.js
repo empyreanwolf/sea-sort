@@ -1223,12 +1223,13 @@ addEventListener('pointerdown', () => startMusic(), { once: true });
 
 // ---------- start ----------
 const qs = new URLSearchParams(location.search);
-if (store.get('mode', 'level') === 'daily' && store.get('dailyLv', {}).date === todayKey()) loadDaily();
+if (qs.get('race')) { /* a ghost-race link: skip the normal start (handled below) */ }
+else if (store.get('mode', 'level') === 'daily' && store.get('dailyLv', {}).date === todayKey()) loadDaily();
 else loadLevel(Math.min(store.get('current', 1), LEVELS.length));
 if (qs.get('race')) {
   const g = (qs.get('g') || '').split(',').map(Number).filter(x => x > 0);
   LAB.race.start(+qs.get('race'), g.length ? g : null, (qs.get('n') || 'A friend').slice(0, 16));
-  history.replaceState(null, '', location.pathname + (location.search.includes('debug') ? '?debug' : ''));
+  window.history.replaceState(null, '', location.pathname + (location.search.includes('debug') ? '?debug' : ''));
 } else if (!store.get('seenHome', false)) { store.set('seenHome', true); showHome(); }
 
 // test hook (only with ?debug in the URL)
