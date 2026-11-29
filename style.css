@@ -437,3 +437,62 @@ button.lab2 { background: linear-gradient(180deg, #d8b0ff, #9a5cf0 55%, #6a2fc4)
 #levelGrid button.bossCard, #levelGrid button.bossCard.cleared { color: #fff; -webkit-text-stroke: 0; border: 3px solid rgba(0,0,0,.35); box-shadow: inset 0 2px 0 rgba(255,255,255,.35), 0 4px 0 rgba(0,0,0,.35); }
 #levelGrid button.bossCard .bt b { color: #fff; }
 #levelGrid button.bossCard .bt small { color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.6); }
+
+/* ---------- Lab modes 3–8 ---------- */
+.labGrid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.labGrid button { font-size: 16px; display: flex; flex-direction: column; gap: 2px; padding: 11px 6px; line-height: 1.1; }
+.labGrid button span { font-family: 'Nunito', sans-serif; -webkit-text-stroke: 0; font-size: 11px; font-weight: 900; opacity: .95; }
+button.lab3 { background: linear-gradient(180deg, #a8f0ff, #36b8e8 55%, #1a86c4); -webkit-text-stroke-color: #0a4a7a; border-color: #0a4a7a; box-shadow: inset 0 3px 0 rgba(255,255,255,.5), 0 5px 0 #0a4a7a; }
+button.lab4 { background: linear-gradient(180deg, #fff09a, #ffc61a 55%, #e09a00); -webkit-text-stroke-color: #7a4a00; border-color: #7a4a00; box-shadow: inset 0 3px 0 rgba(255,255,255,.5), 0 5px 0 #7a4a00; }
+button.lab5 { background: linear-gradient(180deg, #ffd0b0, #ff8c4b 55%, #e0601a); -webkit-text-stroke-color: #7a2a00; border-color: #7a2a00; box-shadow: inset 0 3px 0 rgba(255,255,255,.5), 0 5px 0 #7a2a00; }
+button.lab6 { background: linear-gradient(180deg, #ffb0e8, #f05ac8 55%, #c02a9a); -webkit-text-stroke-color: #6a0a50; border-color: #6a0a50; box-shadow: inset 0 3px 0 rgba(255,255,255,.5), 0 5px 0 #6a0a50; }
+button.lab7 { background: linear-gradient(180deg, #e0e6f0, #9aa8c0 55%, #6a7a96); -webkit-text-stroke-color: #2a3550; border-color: #2a3550; box-shadow: inset 0 3px 0 rgba(255,255,255,.5), 0 5px 0 #2a3550; }
+button.lab8 { background: linear-gradient(180deg, #b8f5c0, #4fd46a 55%, #22a040); -webkit-text-stroke-color: #0f5a22; border-color: #0f5a22; box-shadow: inset 0 3px 0 rgba(255,255,255,.5), 0 5px 0 #0f5a22; }
+
+#labBar { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; padding: 8px 10px; border-radius: 20px; min-height: 64px;
+  background: linear-gradient(180deg, rgba(20,30,80,.55), rgba(20,30,80,.35)); border: 2px solid rgba(255,255,255,.45); }
+#labBar .lbMid { flex: 1; min-width: 0; text-align: center; display: flex; flex-direction: column; gap: 3px; }
+#labBar .lbMid b { font-family: var(--display); font-weight: 400; font-size: 18px; }
+#labBar .lbMid small, #labBar .lbScore small { font-size: 11px; font-weight: 800; opacity: .95; }
+#labBar .lbScore { display: flex; flex-direction: column; align-items: center; min-width: 64px; }
+#labBar .lbScore b { font-family: var(--display); font-weight: 400; font-size: 22px; color: #fff; -webkit-text-stroke: 4px var(--ink); paint-order: stroke fill; }
+#labBar button { padding: 8px 14px; font-size: 24px; }
+.dropMeter { display: flex; gap: 4px; justify-content: center; align-items: center; }
+.dropMeter i { width: 12px; height: 12px; border-radius: 50%; background: rgba(255,255,255,.25); }
+.dropMeter i.on { background: #ffcf33; box-shadow: 0 0 6px #ffcf33; }
+.dropMeter span { font-size: 10px; opacity: .8; margin-left: 4px; }
+/* merge tiers */
+.tile.tier2 { --c: #ffe27a !important; border-color: #b07a00; box-shadow: inset 0 -5px 0 rgba(150,90,0,.3), inset 0 2px 0 #fff, 0 0 0 2px #ffcf33, 0 0 14px #ffcf33, 0 3px 0 rgba(20,20,60,.45); }
+.tile.tier2::before { content: '🥇'; position: absolute; right: -4px; top: -6px; font-size: 14px; z-index: 2; }
+.tile.tier3 { --c: #c9f2ff !important; border-color: #2a8ab0; box-shadow: inset 0 -5px 0 rgba(0,80,120,.25), inset 0 2px 0 #fff, 0 0 0 2px #7fe0ff, 0 0 18px #7fe0ff, 0 3px 0 rgba(20,20,60,.45); animation: shimmer 1.6s infinite alternate; }
+.tile.tier3::before { content: '💎'; position: absolute; right: -4px; top: -6px; font-size: 14px; z-index: 2; }
+@keyframes shimmer { to { filter: brightness(1.25) saturate(1.3); } }
+.tile.popping { animation: popout .42s ease-in forwards; }
+/* café */
+.order { flex: 1; display: flex; align-items: center; gap: 4px; background: rgba(255,255,255,.9); border-radius: 14px; padding: 4px 6px; border: 2px solid var(--ink); position: relative; }
+.order.angry { animation: shake .5s infinite; background: #ffe0e0; }
+.oFace { font-size: 22px; }
+.oTile { width: 34px; height: 34px; border-radius: 9px; background: var(--c); display: grid; place-items: center; border: 2px solid rgba(30,30,60,.4); }
+.oTile svg { width: 88%; height: 88%; }
+.oBar { position: absolute; left: 8px; right: 8px; bottom: -6px; height: 7px; border-radius: 4px; background: #ddd; border: 1.5px solid var(--ink); overflow: hidden; }
+.oBar i { display: block; height: 100%; background: linear-gradient(90deg, #ff5d6e, #ffcf33, #4fd45f); transition: width .3s; }
+/* beat */
+.beatWrap { flex: 1; position: relative; height: 56px; display: grid; place-items: center; }
+#beatRing { width: 44px; height: 44px; border-radius: 50%; border: 5px solid #ffcf33; box-shadow: 0 0 16px #ffcf33, inset 0 0 10px #ffcf33; }
+#beatJudge { position: absolute; font-family: var(--display); font-size: 18px; color: #fff; -webkit-text-stroke: 4px #c02a9a; paint-order: stroke fill; }
+/* race */
+.race { flex: 1; display: flex; flex-direction: column; gap: 6px; }
+.lane { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 900; }
+.lane span { width: 74px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.track { flex: 1; height: 12px; border-radius: 7px; background: rgba(0,0,0,.35); overflow: hidden; }
+.track i { display: block; height: 100%; border-radius: 7px; transition: width .4s; }
+.track i.me { background: linear-gradient(90deg, #4fd45f, #b6ff9a); }
+.track i.gh { background: linear-gradient(90deg, #9aa8c0, #e0e6f0); }
+/* story */
+#labBar.lab-story { align-items: flex-start; background: linear-gradient(180deg, #fffdf0, #fff3c4); border: 3px solid var(--ink); color: #2a2a4a; text-shadow: none; box-shadow: 0 4px 0 var(--ink); }
+.speaker { width: 56px; height: 56px; flex: none; border-radius: 50%; background: var(--c); border: 3px solid var(--ink); display: grid; place-items: center; }
+.speaker svg { width: 84%; height: 84%; }
+.bubbleText { flex: 1; display: flex; flex-direction: column; gap: 2px; animation: pop .3s; }
+.bubbleText b { font-family: var(--display); font-weight: 400; font-size: 17px; color: #e0601a; }
+.bubbleText span { font-size: 14px; font-weight: 800; line-height: 1.3; }
+.bubbleText small { font-size: 10px; opacity: .6; }

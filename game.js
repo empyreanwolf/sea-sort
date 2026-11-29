@@ -5,7 +5,8 @@ import { generate } from './levelgen.js';
 import { svgFor, DECOR, decorSvg } from './art.js';
 import { SCENERY } from './scenery.js';
 import { WORLDS, LEVELS_PER_WORLD, worldForLevel, worldIndexForLevel, tileArt, tileSvg } from './themes.js';
-import { audio, sfx, startMusic, stopMusic } from './audio.js';
+import { audio, sfx, startMusic, stopMusic, beatInfo } from './audio.js';
+import { CHAPTERS } from './story.js';
 import { burst, confetti, floatText } from './fx.js';
 import { openAquarium, closeAquarium, renderCollection, pickDecoration } from './aquarium.js';
 
@@ -34,6 +35,8 @@ audio.sound = store.get('sound', true);
 let world = WORLDS[0];
 let lv, cols, pockets, sel, history, undos, moves, over, busy, combo, hintOn, flipFx;
 let boss = null, run = null;   // Lab modes: Boss Battles and Endless Run
+let mx = null;                 // state for the other Lab modes (see LAB below)
+const lab = () => (lv && LAB[lv.mode]) || null;
 const campaign = () => !lv.daily && !lv.mode;
 const onboarding = () => campaign() && lv.n <= ONBOARDING;
 
@@ -46,15 +49,16 @@ function applyWorld(w) {
   document.querySelector('meta[name=theme-color]').content = w.bg.match(/#[0-9a-f]{6}/i)[0];
 }
 function setup(level) {
+  if (lv && lv.mode && lv.mode !== level.mode) LAB[lv.mode]?.stop?.();
   lv = level;
   applyWorld(lv.world || worldForLevel(lv.n));
   cols = lv.cols.map(s => [...s].map((t, i) => ({ t, h: i < s.length - lv.reveal })));
   pockets = Array(lv.pockets).fill(null);
   sel = null; history = []; moves = 0; over = false; busy = false; combo = 0;
-  undos = onboarding() ? Infinity : lv.mode === 'run' ? 1 + 3 * (run.perks.undo || 0) : UNDO_PER_LEVEL;
+  undos = onboarding() ? Infinity : lv.mode === 'run' ? 1 + 3 * (run.perks.undo || 0) : lab() ? lab().undos : UNDO_PER_LEVEL;
   if (run) run.flips = 1 + 2 * (run.perks.flip || 0);
   hintOn = campaign() && lv.n === 1; flipFx = [];
-  $('lvlName').textContent = lv.mode === 'boss' ? `⚔️ Boss ${lv.bi + 1}` : lv.mode === 'run' ? `🎲 Board ${run.k}/${RUN_LENGTH}` : lv.daily ? 'Daily Puzzle' : `${world.icon} Level ${lv.n}`;
+  $('lvlName').textContent = lab() ? lab().title() : lv.mode === 'boss' ? `⚔️ Boss ${lv.bi + 1}` : lv.mode === 'run' ? `🎲 Board ${run.k}/${RUN_LENGTH}` : lv.daily ? 'Daily Puzzle' : `${world.icon} Level ${lv.n}`;
   $('lvlRule').textContent = (lv.daily ? lv.dateLabel + ' · ' : world.name + ' · ') + `${lv.pockets} pocket${lv.pockets > 1 ? 's' : ''}` + (lv.pocketReturn ? '' : ' · locked');
   $('overlay').hidden = true;
   let tip = lv.daily ? (store.get('seenDailyTip', false) ? '' : 'A new puzzle every day — come back tomorrow to grow your streak 🔥') : campaign() ? TIPS[lv.n] : '';
@@ -67,7 +71,8 @@ function setup(level) {
   render();
 }
 function loadLevel(n) {
-  boss = null; run = null;
+  if (lv?.mode) LAB[lv.mode]?.stop?.();
+  boss = null; run = null; mx = null;
   store.set('current', n); store.set('mode', 'level'); setup(LEVELS[n - 1]);
   const wi = worldIndexForLevel(n), seen = store.get('seenWorlds', []);
   if (!seen.includes(wi)) { seen.push(wi); store.set('seenWorlds', seen); worldSplash(wi); }
@@ -93,7 +98,8 @@ function loadDaily() {
     store.set('dailyLv', cached);
   }
   const d = new Date();
-  boss = null; run = null;
+  if (lv?.mode) LAB[lv.mode]?.stop?.();
+  boss = null; run = null; mx = null;
   store.set('mode', 'daily');
   const dayNum = Math.floor(new Date(key + 'T00:00:00').getTime() / 864e5);
   setup({ ...cached.lv, daily: true, n: 'D', date: key, world: WORLDS[dayNum % WORLDS.length], dateLabel: d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) });
@@ -212,7 +218,7 @@ addEventListener('pointercancel', () => { if (drag?.ghost) drag.ghost.remove(); 
 
 // ---------- moves ----------
 function snap() {
-  return JSON.stringify({ cols, pockets, moves, combo, boss: boss && { hp: boss.hp, timer: boss.timer, frozen: boss.frozen, sealed: boss.sealed, due: boss.due }, flips: run ? run.flips : null });
+  return JSON.stringify({ cols, pockets, moves, combo, boss: boss && { hp: boss.hp, timer: boss.timer, frozen: boss.frozen, sealed: boss.sealed, due: boss.due }, flips: run ? run.flips : null, cap: lv.cap, mx: mx ? JSON.stringify(mx) : null });
 }
 // called once per move: thaw counters tick down, attack timer ticks
 function bossTick() {
@@ -241,6 +247,7 @@ function doMove(from, to, ghostRect) {
   }
   moves++; sel = null;
   bossTick();
+  lab()?.onMove?.(from, to);
   flipFx = [];
   cols.forEach((c, j) => { if (c.length && c[c.length - 1].h) { c[c.length - 1].h = false; flipFx.push(j); } });
   render();
@@ -260,9 +267,10 @@ function doMove(from, to, ghostRect) {
   buzz(10);
   if (flipFx.length) setTimeout(() => sfx('flip'), 320);
 
-  if (to.k === 'c' && complete(cols[to.i])) {
+  const clearAt = lab()?.clearCheck ? lab().clearCheck(to) : (to.k === 'c' && complete(cols[to.i]) ? to.i : -1);
+  if (clearAt >= 0) {
     combo++; busy = true;
-    setTimeout(() => clearColumn(to.i), ghostRect ? 200 : 330);
+    setTimeout(() => clearColumn(clearAt), ghostRect ? 200 : 330);
     return;
   }
   combo = 0;
@@ -271,17 +279,21 @@ function doMove(from, to, ghostRect) {
 
 function clearColumn(j) {
   const colEl = $('board').children[j];
-  colEl.classList.add('clearing');
-  const t = setType(cols[j]);
+  const partial = !!lab()?.pop;
+  if (partial) [...colEl.querySelectorAll('.tile')].slice(-3).forEach(t => t.classList.add('popping'));
+  else colEl.classList.add('clearing');
+  const t = partial ? cols[j][cols[j].length - 1].t : setType(cols[j]);
   setTimeout(() => {
     const r = colEl.getBoundingClientRect();
-    burst(r.left + r.width / 2, r.top + r.height * .7, tileArt(world, t).bg, 30);
+    burst(r.left + r.width / 2, r.top + r.height * (partial ? .3 : .7), tileArt(world, t[0]).bg, 30);
     floatText(PRAISE[Math.min(combo - 1, PRAISE.length - 1)] + (combo > 1 ? ` x${combo}` : ''), r.left + r.width / 2, r.top + r.height * .45);
     sfx('clear'); buzz([20, 30, 20]);
-    if (world.id === 'ocean') { const coll = store.get('aq', {}); coll[t] = (coll[t] || 0) + 1; store.set('aq', coll); }
+    if (lab()) { /* Lab modes don't fill the collection */ }
+    else if (world.id === 'ocean') { const coll = store.get('aq', {}); coll[t] = (coll[t] || 0) + 1; store.set('aq', coll); }
     else { const al = store.get('album', {}); al[world.id] = al[world.id] || {}; al[world.id][t] = (al[world.id][t] || 0) + 1; store.set('album', al); }
-    cols[j] = [];
+    if (partial) lab().pop(j, t); else cols[j] = [];
     if (boss) bossHit();
+    lab()?.onClear?.(t, j);
     busy = false;
     render(); check();
   }, 420);
@@ -302,13 +314,15 @@ function anyMove() {
 const starsFor = m => (m <= lv.par ? 3 : m <= Math.round(lv.par * 1.4) ? 2 : 1);
 
 function check() {
+  if (lab()?.preCheck?.()) return;
   const won = pockets.every(p => p == null) && cols.every(c => !c.length);
-  if (won) return win();
+  if (won) return lab()?.boardDone ? lab().boardDone() : win();
   if (boss && boss.due) return bossAttack();
   if (!anyMove()) {
     if (boss && (Object.keys(boss.frozen).length || Object.keys(boss.sealed).length)) {
       boss.frozen = {}; boss.sealed = {}; toast('💥 The ice cracks!'); sfx('clear'); render(); return check();
     }
+    if (lab()?.stuck) return lab().stuck();
     over = true; sfx('lose'); buzz(150);
     if (lv.mode) return modeFail();
     if (onboarding()) {
@@ -381,6 +395,8 @@ function undo() {
   cols = s.cols; pockets = s.pockets; moves = s.moves; combo = s.combo;
   if (boss && s.boss) Object.assign(boss, s.boss);
   if (run && s.flips != null) run.flips = s.flips;
+  if (s.cap) lv.cap = s.cap;
+  if (mx && s.mx) mx = JSON.parse(s.mx);
   undos--; sel = null; over = false; flipFx = []; hintOn = false; sfx('undo'); render();
 }
 
@@ -465,6 +481,7 @@ function startTilt() {
   addEventListener('deviceorientation', e => {
     if (e.beta == null) return;
     if (!upsideDown) lean(e.gamma || 0);
+    if (lv?.mode === 'gravity') gravityTilt(e.gamma || 0);
     if (!upsideDown && e.beta < -45) {
       upsideDown = true;
       pendingFlip = !over && !busy && $('overlay').hidden && $('home').hidden;
@@ -494,7 +511,11 @@ if (typeof DeviceOrientationEvent !== 'undefined') {
 function tileEl(x) {
   const d = document.createElement('div');
   if (x.h) { d.className = 'tile hidden'; d.innerHTML = '<span>?</span>'; }
-  else { d.className = 'tile' + (x.t === BUBBLE ? ' bubble' : ''); d.innerHTML = tileSvg(world, x.t); d.style.setProperty('--c', tileArt(world, x.t).bg); }
+  else {
+    const base = x.t.length > 1 ? x.t[0] : x.t, tier = x.t.length > 1 ? +x.t[1] : 1;
+    d.className = 'tile' + (x.t === BUBBLE ? ' bubble' : '') + (tier > 1 ? ' tier' + tier : '');
+    d.innerHTML = tileSvg(world, base); d.style.setProperty('--c', tileArt(world, base).bg);
+  }
   return d;
 }
 
@@ -537,16 +558,18 @@ function render() {
   const left = cols.reduce((n, c) => n + c.length, 0) + pockets.filter(x => x != null).length;
   const total = lv.cols.join('').length;
   $('progress').style.width = (100 * (total - left) / total) + '%';
-  $('moves').innerHTML = `Moves ${moves}<br><small>★★★ ≤ ${lv.par}</small>`;
+  $('moves').innerHTML = lab() ? `Moves ${moves}` : `Moves ${moves}<br><small>★★★ ≤ ${lv.par}</small>`;
+  $('progressWrap').hidden = lv.mode === 'merge';
   $('undoLeft').textContent = undos === Infinity ? '' : `(${undos})`;
   $('btnUndo').disabled = !history.length || undos <= 0 || over;
   renderStreak();
   renderModeHud();
+  renderLabBar();
 }
 
 function renderStreak() {
   const bar = $('streakBar');
-  bar.hidden = !!boss;
+  bar.hidden = !!boss || !!lab();
   if (run) {
     const icons = Object.entries(run.perks).map(([id, n]) => `<span class="perkChip">${PERKS[id].icon}${n > 1 ? '×' + n : ''}</span>`).join('') || '<span class="perkChip dim">no perks yet</span>';
     bar.innerHTML = `<span>🎲 ${run.k}/${RUN_LENGTH}</span>${icons}${run.buoy ? `<span class="perkChip">🛟${run.buoy}</span>` : ''}`;
@@ -589,6 +612,9 @@ function showHome() {
   $('logoFish').innerHTML = svgFor('a');
   $('hBossInfo').textContent = `${store.get('bossBeaten', 0)}/${BOSSES.length}`;
   $('hRunInfo').textContent = `best ${store.get('runBest', 0)}/${RUN_LENGTH}`;
+  const info = { gravity: store.get('bestGravity', 0) ? `best ${store.get('bestGravity')} moves` : 'new', merge: `best ${store.get('bestMerge', 0).toLocaleString()}`, orders: `best 🪙${store.get('bestCafe', 0)}`,
+    rhythm: `best ${store.get('bestBeat', 0).toLocaleString()}`, race: 'challenge a friend', story: store.get('storyDone', false) ? 'complete ✓' : `chapter ${store.get('storyCh', 0) + 1}/5` };
+  for (const m in info) $('i_' + m).textContent = info[m];
   $('tMusic').textContent = audio.music ? '🎵 Music on' : '🎵 Music off';
   $('tSound').textContent = audio.sound ? '🔊 Sounds on' : '🔇 Sounds off';
   $('home').hidden = false;
@@ -641,6 +667,7 @@ function buzz(p) { try { navigator.vibrate && navigator.vibrate(p); } catch { /*
 // LAB MODE 1 — Boss Battles
 // =====================================================================
 function loadBoss(i) {
+  mx = null;
   const base = BOSS_LEVELS[i], b = BOSSES[i];
   const sets = new Set(base.cols.join('').replace(/\*/g, '')).size;
   run = null;
@@ -711,19 +738,19 @@ function bossAttack() {
 // =====================================================================
 let worker = null, wid = 0;
 const pending = {};
-function genAsync(cfg) {
+function genAsync(cfg, salt) {
   if (!worker) {
     worker = new Worker('genworker.js', { type: 'module' });
     worker.onmessage = e => { pending[e.data.id]?.(e.data.lv); delete pending[e.data.id]; };
   }
   return new Promise(res => {
     const id = ++wid; pending[id] = res;
-    worker.postMessage({ id, cfg, salt: Math.floor(Math.random() * 1e9), opts: { parTries: 3, limit: 60000, parLimit: 15000, beamWidth: 400, maxSeeds: 600 } });
-  }).then(lv => lv || genAsync(cfg));
+    worker.postMessage({ id, cfg, salt: salt ?? Math.floor(Math.random() * 1e9), opts: { parTries: 3, limit: 60000, parLimit: 15000, beamWidth: 400, maxSeeds: 600 } });
+  }).then(lv => lv || genAsync(cfg, salt == null ? undefined : salt + 1));
 }
 
 function startRun() {
-  boss = null;
+  boss = null; mx = null;
   run = { k: 1, perks: {}, buoy: 0, flips: 1, next: genAsync(runConfig(1)) };
   loadRunBoard();
 }
@@ -831,11 +858,347 @@ function openBossPicker() {
   $('levelPicker').hidden = false;
 }
 
+// =====================================================================
+// LAB MODES 3–8 — genre mixes. Each entry plugs into the core through hooks:
+//   title, undos, start, restart, stop, bar (HUD html), bind (HUD events), onMove, clearCheck/pop,
+//   onClear, preCheck, boardDone, stuck
+// =====================================================================
+const rnd = n => Math.floor(Math.random() * n);
+const best = (key, v) => { const b = Math.max(store.get(key, 0), v); store.set(key, b); return b; };
+let labTimer = 0;
+function labLoading(title) { hideHome(); showOverlay('🌀', title, 'Getting the board ready…', []); }
+function labResult(emoji, title, text, again, extra) {
+  over = true;
+  showOverlay(emoji, title, text, [['Play again', again], ['Home', showHome, true]], 0, extra);
+}
+function renderLabBar() {
+  const bar = $('labBar'), L = lab();
+  bar.hidden = !L;
+  if (!L) return;
+  bar.className = 'lab-' + lv.mode;
+  bar.innerHTML = L.bar();
+  L.bind?.();
+}
+
+// ---------- 🌀 Gravity Sort (sort × physics) ----------
+let gArmed = true;
+function gravityTilt(g) {
+  if (gArmed && Math.abs(g) > 55) { gArmed = false; rotateBoard(g > 0 ? 1 : -1); }
+  else if (!gArmed && Math.abs(g) < 20) gArmed = true;
+}
+function rotateBoard(dir) {
+  if (over || busy || lv.mode !== 'gravity') return;
+  history.push(snap());
+  const C = cols.length, H = lv.cap;
+  const next = Array.from({ length: H }, () => []);
+  for (let h = 0; h < H; h++) {
+    const target = dir > 0 ? next[h] : next[H - 1 - h];
+    const order = dir > 0 ? [...Array(C).keys()].reverse() : [...Array(C).keys()];
+    for (const c of order) if (cols[c][h]) target.push(cols[c][h]);
+  }
+  cols = next; lv.cap = C; moves++; sel = null; mx.turns++;
+  cols.forEach(c => { if (c.length) c[c.length - 1].h = false; });
+  const b = $('board');
+  b.animate([{ transform: 'none' }, { transform: `rotate(${dir * 90}deg) scale(.7)`, opacity: .3 }], { duration: 260, easing: 'ease-in' }).onfinish = () => {
+    render(); busy = true;
+    const t = dropIn();
+    setTimeout(() => { busy = false; render(); for (let j = 0; j < cols.length; j++) if (complete(cols[j])) { combo = 1; busy = true; clearColumn(j); return; } check(); }, Math.min(t, 1400));
+  };
+  sfx('flip'); buzz([20, 40, 20]);
+}
+
+// ---------- 🧬 Match & Merge (sort × merge arcade) ----------
+const MERGE_PTS = [0, 30, 300, 3000];
+function mergeFill(n) { return Array.from({ length: n }, () => 'abcde'[rnd(5)]); }
+
+// ---------- 🍽️ Sort Café (sort × restaurant) ----------
+function cafeFill() {
+  const onBoard = new Set([...cols.flat().map(x => x.t), ...pockets.filter(Boolean)].filter(t => t !== BUBBLE));
+  mx.orders.forEach(o => onBoard.delete(o.t));
+  const left = [...onBoard];
+  while (mx.orders.length < 2 && left.length) {
+    const t = left.splice(rnd(left.length), 1)[0];
+    const pat = 12 + rnd(5);
+    mx.orders.push({ t, p: pat, max: pat, face: ['😊', '🙂', '😃', '🤗', '😋'][rnd(5)] });
+  }
+}
+
+// ---------- 👻 Ghost Race (sort × async versus) ----------
+function raceLink() {
+  const u = new URL(location.origin + location.pathname);
+  u.searchParams.set('race', mx.seed);
+  u.searchParams.set('g', mx.clears.map(x => x.toFixed(1)).join(','));
+  u.searchParams.set('n', store.get('playerName', 'A friend'));
+  return u.toString();
+}
+async function shareRace(time) {
+  let name = store.get('playerName', '');
+  if (!name) { name = (prompt('Your name for the challenge?') || 'A friend').slice(0, 16); store.set('playerName', name); }
+  const url = raceLink(), text = `I cleared this Sea Sort board in ${time}s. Can you beat my ghost? 👻`;
+  try { if (navigator.share) { await navigator.share({ title: 'Sea Sort Ghost Race', text, url }); return; } } catch { /* cancelled */ }
+  try { await navigator.clipboard.writeText(`${text} ${url}`); toast('Challenge link copied!'); } catch { prompt('Copy this link:', url); }
+}
+
+const LAB = {
+  gravity: {
+    name: 'Gravity Sort', icon: '🌀', undos: Infinity,
+    title: () => '🌀 Gravity Sort',
+    async start() {
+      labLoading('Gravity Sort');
+      mx = { kind: 'gravity', turns: 0 };
+      const base = await genAsync({ types: 5, per: 4, pockets: 1, pocketReturn: true, reveal: 99, bubbles: 0 });
+      mx.base = base;
+      setup({ ...base, mode: 'gravity', n: 'G', world: WORLDS[3] });
+    },
+    restart() { mx.turns = 0; setup({ ...mx.base, mode: 'gravity', n: 'G', world: WORLDS[3] }); },
+    bar: () => `<button id="rotL" class="secondary">⟲</button><div class="lbMid"><b>Turn the board</b><small>Tilt your phone sideways or tap ⟲ ⟳ — tiles fall the new way down</small></div><button id="rotR" class="secondary">⟳</button>`,
+    bind() { $('rotL').onclick = () => rotateBoard(-1); $('rotR').onclick = () => rotateBoard(1); },
+    stuck() { toast('Stuck? Turn the board! ⟲ ⟳'); render(); },
+    boardDone() {
+      sfx('win'); confetti();
+      const b = store.get('bestGravity', 0), score = moves;
+      if (!b || score < b) store.set('bestGravity', score);
+      setTimeout(() => labResult('🌀', 'Board cleared!', `${moves} moves, ${mx.turns} turns.`, () => LAB.gravity.start(), `Best: ${store.get('bestGravity')} moves`), 600);
+    },
+  },
+
+  merge: {
+    name: 'Match & Merge', icon: '🧬', undos: 0,
+    title: () => '🧬 Match & Merge',
+    start() {
+      hideHome();
+      mx = { kind: 'merge', score: 0, drops: 0 };
+      const colsInit = Array.from({ length: 5 }, () => { let c; do c = mergeFill(3); while (c[0] === c[1] && c[1] === c[2]); return c.join(''); });
+      setup({ cols: colsInit, pockets: 2, pocketReturn: true, reveal: 99, per: 3, cap: 6, par: 0, mode: 'merge', n: 'M', world: WORLDS[0] });
+    },
+    restart() { LAB.merge.start(); },
+    bar: () => `<div class="lbScore"><small>Score</small><b>${mx.score.toLocaleString()}</b></div><div class="lbMid"><small>3 on top pop → 🥇 gold → 💎 diamond</small><div class="dropMeter">${[0, 1, 2, 3].map(k => `<i class="${k < mx.drops % 4 ? 'on' : ''}"></i>`).join('')}<span>new tile</span></div></div><div class="lbScore"><small>Best</small><b>${store.get('bestMerge', 0).toLocaleString()}</b></div>`,
+    clearCheck(to) {
+      if (to.k !== 'c') return -1;
+      const c = cols[to.i];
+      return c.length >= 3 && c.slice(-3).every(x => !x.h && x.t === c[c.length - 1].t) ? to.i : -1;
+    },
+    pop(j, t) {
+      const tier = t.length > 1 ? +t[1] : 1;
+      cols[j].splice(-3, 3);
+      const pts = MERGE_PTS[tier] * combo;
+      mx.score += pts;
+      const r = $('board').children[j].getBoundingClientRect();
+      setTimeout(() => floatText(`+${pts}`, r.left + r.width / 2, r.top + 40), 150);
+      if (tier < 3) { cols[j].push({ t: t[0] + (tier + 1), h: false }); toast(tier === 1 ? '🥇 Gold creature!' : '💎 DIAMOND!'); }
+      else { confetti(80); toast('💎💎💎 Mega merge! +3000'); }
+    },
+    onMove() { mx.drops++; if (mx.drops % 4 === 0) mx.dropDue = true; },
+    preCheck() {
+      if (!mx.dropDue || busy) return false;
+      mx.dropDue = false;
+      const open = cols.map((c, i) => i).filter(i => cols[i].length < lv.cap);
+      if (!open.length) return false;
+      const j = open[rnd(open.length)];
+      cols[j].push({ t: 'abcde'[rnd(5)], h: false });
+      render();
+      const el = [...$('board').children[j].querySelectorAll('.tile')].pop();
+      el?.animate([{ transform: 'translateY(-300px)' }, { transform: 'none' }], { duration: 380, easing: 'cubic-bezier(.55,0,1,.45)' });
+      setTimeout(() => sfx('drop'), 360);
+      const c = cols[j];
+      if (c.length >= 3 && c.slice(-3).every(x => x.t === c[c.length - 1].t)) { combo = 1; busy = true; setTimeout(() => clearColumn(j), 420); return true; }
+      return false;
+    },
+    boardDone() { mx.score += 1000; toast('Board cleared! +1000'); cols = cols.map(() => mergeFill(2).map(t => ({ t, h: false }))); render(); },
+    stuck() {
+      sfx('lose');
+      const b = best('bestMerge', mx.score);
+      labResult('🧬', 'No moves left!', `You scored ${mx.score.toLocaleString()} points.`, () => LAB.merge.start(), `Best: ${b.toLocaleString()}`);
+    },
+  },
+
+  orders: {
+    name: 'Sort Café', icon: '🍽️', undos: 1,
+    title: () => `🍽️ Café · Day ${mx.day}`,
+    async start(keep) {
+      labLoading(keep ? `Day ${keep.day}` : 'Sort Café');
+      mx = keep || { kind: 'orders', coins: 0, hearts: 3, day: 1, served: 0, orders: [] };
+      mx.orders = [];
+      const base = await genAsync({ types: Math.min(7, 4 + Math.floor(mx.day / 2)), per: 4, pockets: 2, pocketReturn: true, reveal: 2, bubbles: 0 });
+      setup({ ...base, mode: 'orders', n: 'O', world: WORLDS[(mx.day - 1) % WORLDS.length] });
+      cafeFill(); render();
+    },
+    restart() { toast('The café is open — no restarts! Use undo.'); },
+    bar: () => `<div class="lbScore"><small>${'❤️'.repeat(mx.hearts)}${'🖤'.repeat(3 - mx.hearts)}</small><b>🪙 ${mx.coins}</b></div>` +
+      mx.orders.map(o => `<div class="order ${o.p <= 3 ? 'angry' : ''}"><span class="oFace">${o.p <= 3 ? '😠' : o.face}</span><span class="oTile" style="--c:${tileArt(world, o.t).bg}">${tileSvg(world, o.t)}</span><div class="oBar"><i style="width:${100 * o.p / o.max}%"></i></div></div>`).join('') || '<div class="lbMid"><small>Waiting for customers…</small></div>',
+    onMove() {
+      for (const o of mx.orders) o.p--;
+      const gone = mx.orders.filter(o => o.p <= 0);
+      if (gone.length) {
+        mx.hearts -= gone.length; mx.orders = mx.orders.filter(o => o.p > 0);
+        toast('😠 A customer walked out!'); sfx('nope'); buzz(80);
+        cafeFill();
+      }
+    },
+    onClear(t) {
+      const i = mx.orders.findIndex(o => o.t === t);
+      if (i >= 0) {
+        const o = mx.orders[i], pay = 10 + o.p * 2;
+        mx.coins += pay; mx.served++; mx.orders.splice(i, 1);
+        setTimeout(() => { sfx('coin'); toast(`😋 Served! +${pay} 🪙`); }, 300);
+      } else setTimeout(() => toast('🤷 Nobody ordered that'), 300);
+      cafeFill();
+    },
+    preCheck() {
+      if (mx.hearts > 0) return false;
+      sfx('lose');
+      const b = best('bestCafe', mx.coins);
+      labResult('🍽️', 'Café closed!', `Too many unhappy customers. You served ${mx.served} orders and earned ${mx.coins} coins.`, () => LAB.orders.start(), `Best: 🪙 ${b}`);
+      return true;
+    },
+    boardDone() {
+      sfx('win'); confetti(60);
+      const bonus = 20 * mx.hearts; mx.coins += bonus;
+      best('bestCafe', mx.coins);
+      setTimeout(() => showOverlay('☕', `Day ${mx.day} done!`, `All sorted. Tip jar +${bonus} 🪙`, [['Open day ' + (mx.day + 1), () => { mx.day++; LAB.orders.start(mx); }], ['Home', showHome, true]], 0, `🪙 ${mx.coins} coins · ${mx.served} served`), 600);
+    },
+    stuck() {
+      sfx('lose');
+      const b = best('bestCafe', mx.coins);
+      const btns = [['New café', () => LAB.orders.start()], ['Home', showHome, true]];
+      if (undos > 0 && history.length) btns.unshift([`↶ Undo (${undos})`, () => { $('overlay').hidden = true; undo(); }]);
+      over = true;
+      showOverlay('🍽️', 'Kitchen jammed!', `No moves left. You earned ${mx.coins} coins.`, btns, 0, `Best: 🪙 ${b}`);
+    },
+  },
+
+  rhythm: {
+    name: 'Beat Sort', icon: '🎵', undos: 0,
+    title: () => '🎵 Beat Sort',
+    async start() {
+      startMusic(true);
+      mx = { kind: 'rhythm', score: 0, streak: 0, end: 0, boards: 0, judge: '' };
+      await LAB.rhythm.next();
+      mx.end = performance.now() + 90000;
+      clearInterval(labTimer);
+      labTimer = setInterval(() => {
+        if (lv.mode !== 'rhythm') return clearInterval(labTimer);
+        if (performance.now() >= mx.end && !over) {
+          clearInterval(labTimer);
+          sfx('win'); confetti();
+          const b = best('bestBeat', mx.score);
+          labResult('🎵', 'Time!', `You scored ${mx.score.toLocaleString()} points and cleared ${mx.boards} boards.`, () => LAB.rhythm.start(), `Best: ${b.toLocaleString()}`);
+          if (!audio.music) stopMusic();
+        }
+        const tl = $('beatTime'); if (tl) tl.textContent = Math.max(0, Math.ceil((mx.end - performance.now()) / 1000)) + 's';
+      }, 200);
+      LAB.rhythm.pulse();
+    },
+    async next() {
+      labLoading(mx.boards ? 'Next board!' : 'Beat Sort');
+      const base = await genAsync({ types: 4 + Math.min(2, mx.boards), per: 4, pockets: 2, pocketReturn: true, reveal: 99, bubbles: 0 });
+      setup({ ...base, mode: 'rhythm', n: 'R', world: WORLDS[(4 + mx.boards) % WORLDS.length] });
+    },
+    pulse() {
+      const step = () => {
+        if (lv.mode !== 'rhythm' || over) return;
+        const ring = $('beatRing');
+        if (ring) { const { last, period } = beatInfo(); const ph = ((performance.now() - last) % period) / period; ring.style.transform = `scale(${1.35 - .35 * Math.min(1, ph * 3)})`; ring.style.opacity = 1 - ph * .6; }
+        requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    },
+    stop() { clearInterval(labTimer); if (!audio.music) stopMusic(); },
+    restart() { toast('No restarts — keep the beat!'); },
+    bar: () => `<div class="lbScore"><small>Score</small><b>${mx.score.toLocaleString()}</b></div><div class="beatWrap"><div id="beatRing"></div><span id="beatJudge">${mx.judge}</span></div><div class="lbScore"><small>x${1 + Math.min(4, Math.floor(mx.streak / 4))} · 🔥${mx.streak}</small><b id="beatTime">90s</b></div>`,
+    onMove() {
+      const { last, period } = beatInfo();
+      const d = (performance.now() - last) % period, dist = Math.min(d, period - d);
+      const mult = 1 + Math.min(4, Math.floor(mx.streak / 4));
+      if (dist <= 110) { mx.streak++; mx.score += 100 * mult; mx.judge = 'PERFECT!'; sfx('perfect'); }
+      else if (dist <= 200) { mx.score += 50 * mult; mx.judge = 'Good'; }
+      else { mx.streak = 0; mx.score += 10; mx.judge = 'Miss'; }
+    },
+    onClear() { mx.score += 300 * (1 + Math.min(4, Math.floor(mx.streak / 4))); },
+    boardDone() { mx.boards++; mx.score += 1000; toast('Board cleared! +1000'); LAB.rhythm.next(); },
+    stuck() { mx.score = Math.max(0, mx.score - 300); toast('Stuck — fresh board! −300'); LAB.rhythm.next(); },
+  },
+
+  race: {
+    name: 'Ghost Race', icon: '👻', undos: 3,
+    title: () => '👻 Ghost Race',
+    async start(seed, ghost, ghostName) {
+      labLoading(ghost ? `${ghostName}'s challenge` : 'Ghost Race');
+      seed = seed || (1 + rnd(999999));
+      mx = { kind: 'race', seed, t0: 0, clears: [], ghost: ghost || null, ghostName: ghostName || '', sets: 0 };
+      const base = await genAsync({ types: 5, per: 4, pockets: 2, pocketReturn: true, reveal: 2, bubbles: 0 }, seed);
+      mx.sets = new Set(base.cols.join('')).size;
+      setup({ ...base, mode: 'race', n: 'X', world: WORLDS[seed % WORLDS.length] });
+      mx.t0 = performance.now();
+      clearInterval(labTimer);
+      labTimer = setInterval(() => { if (lv.mode !== 'race' || over) return clearInterval(labTimer); renderLabBar(); }, 250);
+    },
+    stop() { clearInterval(labTimer); },
+    restart() { LAB.race.start(mx.seed, mx.ghost, mx.ghostName); },
+    bar() {
+      const t = (performance.now() - mx.t0) / 1000;
+      const me = 100 * mx.clears.length / mx.sets;
+      const gh = mx.ghost ? 100 * mx.ghost.filter(x => x <= t).length / mx.sets : 0;
+      return `<div class="lbScore"><small>Time</small><b>${t.toFixed(1)}s</b></div><div class="race"><div class="lane"><span>You</span><div class="track"><i class="me" style="width:${me}%"></i></div></div>` +
+        (mx.ghost ? `<div class="lane"><span>👻 ${mx.ghostName}</span><div class="track"><i class="gh" style="width:${gh}%"></i></div></div>` : `<div class="lane"><small>Finish, then send the link to challenge someone</small></div>`) + '</div>';
+    },
+    onClear() { mx.clears.push((performance.now() - mx.t0) / 1000); },
+    boardDone() {
+      over = true; clearInterval(labTimer); sfx('win'); confetti();
+      const time = ((performance.now() - mx.t0) / 1000).toFixed(1);
+      let verdict = '';
+      if (mx.ghost) { const gt = mx.ghost[mx.ghost.length - 1]; verdict = +time < gt ? `🏆 You beat ${mx.ghostName} by ${(gt - time).toFixed(1)}s!` : `👻 ${mx.ghostName} wins by ${(time - gt).toFixed(1)}s`; }
+      setTimeout(() => showOverlay('👻', 'Finished!', `${time}s · ${moves} moves`, [['📤 Challenge someone', () => shareRace(time)], ['New race', () => LAB.race.start()], ['Home', showHome, true]], 0, verdict || 'Send your ghost to Regina!'), 600);
+    },
+    stuck() {
+      over = true; sfx('lose'); clearInterval(labTimer);
+      const btns = [['Retry same board', () => LAB.race.restart()], ['Home', showHome, true]];
+      if (undos > 0 && history.length) btns.unshift([`↶ Undo (${undos})`, () => { $('overlay').hidden = true; over = false; undo(); labTimer = setInterval(() => { if (lv.mode !== 'race' || over) return clearInterval(labTimer); renderLabBar(); }, 250); }]);
+      showOverlay('👻', 'Stuck!', 'No moves left on this board.', btns);
+    },
+  },
+
+  story: {
+    name: "Finn's Story", icon: '📖', undos: 3,
+    title: () => `📖 Ch. ${mx.ch + 1}: ${CHAPTERS[mx.ch].title}`,
+    async start(ch) {
+      ch = ch ?? Math.min(store.get('storyCh', 0), CHAPTERS.length - 1);
+      labLoading(`Chapter ${ch + 1}`);
+      mx = { kind: 'story', ch, line: -1 };
+      const base = await genAsync(CHAPTERS[ch].cfg, 700 + ch);
+      mx.base = base;
+      setup({ ...base, mode: 'story', n: 'S', world: WORLDS[0] });
+    },
+    restart() { mx.line = -1; setup({ ...mx.base, mode: 'story', n: 'S', world: WORLDS[0] }); },
+    bar() {
+      const C = CHAPTERS[mx.ch];
+      const [who, name, text] = mx.line < 0 ? C.intro : C.lines[Math.min(mx.line, C.lines.length - 1)];
+      return `<div class="speaker" style="--c:${tileArt(WORLDS[0], who).bg}">${tileSvg(WORLDS[0], who)}</div><div class="bubbleText"><b>${name}</b><span>${text}</span><small>${mx.line + 1}/${C.lines.length} · clear a set to continue</small></div>`;
+    },
+    onClear() { mx.line++; sfx('perfect'); },
+    boardDone() {
+      sfx('win'); confetti();
+      const C = CHAPTERS[mx.ch], last = mx.ch === CHAPTERS.length - 1;
+      store.set('storyCh', Math.max(store.get('storyCh', 0), Math.min(mx.ch + 1, CHAPTERS.length - 1)));
+      if (last) store.set('storyDone', true);
+      const btns = last ? [['Read again from chapter 1', () => LAB.story.start(0)], ['Home', showHome, true]] : [[`Chapter ${mx.ch + 2} ▶`, () => LAB.story.start(mx.ch + 1)], ['Home', showHome, true]];
+      setTimeout(() => { over = true; showOverlay('📖', `Chapter ${mx.ch + 1} complete`, C.outro, btns, 0, last ? '🎉 The End — thanks for playing!' : ''); }, 700);
+    },
+    stuck() {
+      over = true; sfx('lose');
+      const btns = [['Try the chapter again', () => LAB.story.restart()], ['Home', showHome, true]];
+      if (undos > 0 && history.length) btns.unshift([`↶ Undo (${undos})`, () => { $('overlay').hidden = true; over = false; undo(); }]);
+      showOverlay('📖', 'Stuck!', 'Finn needs a different plan. Undo or try again.', btns);
+    },
+  },
+};
+
 // ---------- buttons ----------
 $('btnUndo').onclick = undo;
 $('btnRestart').onclick = () => {
   if (lv.mode === 'run') { toast('No restarts in a run — use undo or a flip'); return; }
   if (lv.mode === 'boss') { loadBoss(lv.bi); return; }
+  if (lab()) { lab().restart(); return; }
   if (!lv.daily && !onboarding() && moves > 0 && store.get('winStreak', 0) > 0) { store.set('winStreak', 0); toast('Restarted — win streak reset'); }
   lv.daily ? setup(lv) : loadLevel(lv.n);
 };
@@ -849,6 +1212,7 @@ $('hPlay').onclick = () => { hideHome(); startMusic(); if (!campaign()) loadLeve
 $('hDaily').onclick = () => { hideHome(); startMusic(); toast('Loading today\'s puzzle…'); setTimeout(loadDaily, 30); };
 $('hAquarium').onclick = showAquarium;
 $('hBoss').onclick = openBossPicker;
+['gravity', 'merge', 'orders', 'rhythm', 'race', 'story'].forEach(m => { $('h_' + m).onclick = () => { startMusic(); LAB[m].start(); }; });
 $('hRun').onclick = () => { startMusic(); startRun(); };
 $('hLevels').onclick = openPicker;
 $('aqBack').onclick = () => { closeAquarium(); $('aquarium').hidden = true; showHome(); };
@@ -858,9 +1222,14 @@ $('tSound').onclick = () => { audio.sound = !audio.sound; store.set('sound', aud
 addEventListener('pointerdown', () => startMusic(), { once: true });
 
 // ---------- start ----------
+const qs = new URLSearchParams(location.search);
 if (store.get('mode', 'level') === 'daily' && store.get('dailyLv', {}).date === todayKey()) loadDaily();
 else loadLevel(Math.min(store.get('current', 1), LEVELS.length));
-if (!store.get('seenHome', false)) { store.set('seenHome', true); showHome(); }
+if (qs.get('race')) {
+  const g = (qs.get('g') || '').split(',').map(Number).filter(x => x > 0);
+  LAB.race.start(+qs.get('race'), g.length ? g : null, (qs.get('n') || 'A friend').slice(0, 16));
+  history.replaceState(null, '', location.pathname + (location.search.includes('debug') ? '?debug' : ''));
+} else if (!store.get('seenHome', false)) { store.set('seenHome', true); showHome(); }
 
 // test hook (only with ?debug in the URL)
-if (location.search.includes('debug')) window.__ss = { win: () => { cols = cols.map(() => []); pockets = pockets.map(() => null); render(); check(); }, state: () => ({ boss, run: run && { k: run.k, perks: run.perks, flips: run.flips }, moves }) };
+if (location.search.includes('debug')) window.__ss = { win: () => { cols = cols.map(() => []); pockets = pockets.map(() => null); render(); check(); }, state: () => ({ boss, run: run && { k: run.k, perks: run.perks, flips: run.flips }, moves, mx, mode: lv.mode, cap: lv.cap, cols: cols.map(c => c.map(x => x.t).join('')) }), lab: LAB, rotate: rotateBoard };

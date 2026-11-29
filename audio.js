@@ -52,6 +52,8 @@ const SFX = {
   lose: () => [392, 330, 262].forEach((f, k) => tone(f, .35, { type: 'triangle', vol: .09, delay: k * .17 })),
   undo: () => { tone(700, .08, { vol: .07, to: 450 }); },
   freeze: () => { noise(.5, { freq: 7000, type: 'highpass', vol: .07 }); [1568, 1319, 1047].forEach((f, k) => tone(f, .25, { type: 'triangle', vol: .06, delay: k * .05 })); },
+  perfect: () => { tone(1047, .12, { type: 'triangle', vol: .1 }); tone(1568, .15, { type: 'triangle', vol: .07, delay: .05 }); },
+  coin: () => { tone(988, .08, { type: 'square', vol: .05 }); tone(1319, .2, { type: 'square', vol: .05, delay: .07 }); },
   hit: () => { tone(120, .25, { type: 'square', vol: .08, to: 60 }); noise(.15, { freq: 600, vol: .12 }); },
   roar: () => { tone(90, .6, { type: 'sawtooth', vol: .07, to: 55 }); noise(.5, { freq: 400, q: .5, vol: .08 }); },
   chest: () => { [784, 988, 1175, 1568].forEach((f, k) => tone(f, .6, { type: 'triangle', vol: .09, delay: k * .09 })); noise(.5, { freq: 6000, type: 'highpass', vol: .04, delay: .3 }); },
@@ -65,7 +67,11 @@ export function sfx(name) {
 // ---- ocean music: slow pads + pentatonic plinks + the odd bubble ----
 const CHORDS = [[196, 247, 294], [220, 262, 330], [175, 220, 262], [196, 247, 330]];
 const SCALE = [392, 440, 523, 587, 659, 784, 880, 1047];
+let lastBeat = 0;
+export const BEAT_MS = 520;
+export const beatInfo = () => ({ last: lastBeat, period: BEAT_MS });
 function tick() {
+  lastBeat = performance.now();
   const bar = Math.floor(step / 8), beat = step % 8;
   if (beat === 0) for (const f of CHORDS[bar % CHORDS.length]) tone(f, 4.2, { vol: .05, attack: 1.2, bus: musicBus });
   if (beat === 0) tone(CHORDS[bar % CHORDS.length][0] / 2, 4, { vol: .06, attack: .4, bus: musicBus });
@@ -73,9 +79,9 @@ function tick() {
   if (Math.random() < .07) tone(300 + Math.random() * 200, .18, { to: 900 + Math.random() * 400, vol: .025, bus: musicBus });
   step++;
 }
-export function startMusic() {
-  if (!audio.music || musicTimer) return;
-  try { ctx(); musicTimer = setInterval(tick, 520); tick(); } catch { /* ignore */ }
+export function startMusic(force = false) {
+  if ((!audio.music && !force) || musicTimer) return;
+  try { ctx(); musicTimer = setInterval(tick, BEAT_MS); tick(); } catch { /* ignore */ }
 }
 export function stopMusic() { clearInterval(musicTimer); musicTimer = 0; }
 // pause music when the app goes to the background
