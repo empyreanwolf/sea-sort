@@ -1,4 +1,5 @@
-import { LEVELS } from './levels.js';
+import { LEVELS, BOSS_LEVELS } from './levels.js';
+import { BOSSES, bossSvg, PERKS, RUN_LENGTH, runConfig, pickPerks } from './modes.js';
 import { canDrop, isComplete, BUBBLE } from './rules.js';
 import { generate } from './levelgen.js';
 import { svgFor, DECOR, decorSvg } from './art.js';
@@ -32,7 +33,9 @@ audio.sound = store.get('sound', true);
 
 let world = WORLDS[0];
 let lv, cols, pockets, sel, history, undos, moves, over, busy, combo, hintOn, flipFx;
-const onboarding = () => !lv.daily && lv.n <= ONBOARDING;
+let boss = null, run = null;   // Lab modes: Boss Battles and Endless Run
+const campaign = () => !lv.daily && !lv.mode;
+const onboarding = () => campaign() && lv.n <= ONBOARDING;
 
 // ---------- level setup ----------
 function applyWorld(w) {
@@ -44,22 +47,27 @@ function applyWorld(w) {
 }
 function setup(level) {
   lv = level;
-  applyWorld(lv.daily ? lv.world : worldForLevel(lv.n));
+  applyWorld(lv.world || worldForLevel(lv.n));
   cols = lv.cols.map(s => [...s].map((t, i) => ({ t, h: i < s.length - lv.reveal })));
   pockets = Array(lv.pockets).fill(null);
-  sel = null; history = []; undos = onboarding() ? Infinity : UNDO_PER_LEVEL; moves = 0; over = false; busy = false; combo = 0;
-  hintOn = !lv.daily && lv.n === 1; flipFx = [];
-  $('lvlName').textContent = lv.daily ? 'Daily Puzzle' : `${world.icon} Level ${lv.n}`;
+  sel = null; history = []; moves = 0; over = false; busy = false; combo = 0;
+  undos = onboarding() ? Infinity : lv.mode === 'run' ? 1 + 3 * (run.perks.undo || 0) : UNDO_PER_LEVEL;
+  if (run) run.flips = 1 + 2 * (run.perks.flip || 0);
+  hintOn = campaign() && lv.n === 1; flipFx = [];
+  $('lvlName').textContent = lv.mode === 'boss' ? `⚔️ Boss ${lv.bi + 1}` : lv.mode === 'run' ? `🎲 Board ${run.k}/${RUN_LENGTH}` : lv.daily ? 'Daily Puzzle' : `${world.icon} Level ${lv.n}`;
   $('lvlRule').textContent = (lv.daily ? lv.dateLabel + ' · ' : world.name + ' · ') + `${lv.pockets} pocket${lv.pockets > 1 ? 's' : ''}` + (lv.pocketReturn ? '' : ' · locked');
   $('overlay').hidden = true;
-  const tip = lv.daily ? (store.get('seenDailyTip', false) ? '' : 'A new puzzle every day — come back tomorrow to grow your streak 🔥') : TIPS[lv.n];
+  let tip = lv.daily ? (store.get('seenDailyTip', false) ? '' : 'A new puzzle every day — come back tomorrow to grow your streak 🔥') : campaign() ? TIPS[lv.n] : '';
   if (lv.daily) store.set('seenDailyTip', true);
+  if (lv.mode === 'boss' && !store.get('seenBossTip', false)) { store.set('seenBossTip', true); tip = 'Every set you clear hits the boss. Watch the ⚔️ counter — when it hits 0 the boss freezes a tube!'; }
+  if (lv.mode === 'run' && !store.get('seenRunTip', false)) { store.set('seenRunTip', true); tip = 'Clear 10 boards in a row. Pick a perk after each win — but one fail ends the run!'; }
   let tipText = tip;
-  if (!tipText && !lv.daily && lv.n >= 3 && !store.get('seenRotateTip', false)) { store.set('seenRotateTip', true); tipText = '📱 New! Turn your phone upside down and back — the tiles fall and every column flips.'; }
+  if (!tipText && campaign() && lv.n >= 3 && !store.get('seenRotateTip', false)) { store.set('seenRotateTip', true); tipText = '📱 New! Turn your phone upside down and back — the tiles fall and every column flips.'; }
   $('tip').hidden = !tipText; $('tip').textContent = tipText || '';
   render();
 }
 function loadLevel(n) {
+  boss = null; run = null;
   store.set('current', n); store.set('mode', 'level'); setup(LEVELS[n - 1]);
   const wi = worldIndexForLevel(n), seen = store.get('seenWorlds', []);
   if (!seen.includes(wi)) { seen.push(wi); store.set('seenWorlds', seen); worldSplash(wi); }
@@ -85,6 +93,7 @@ function loadDaily() {
     store.set('dailyLv', cached);
   }
   const d = new Date();
+  boss = null; run = null;
   store.set('mode', 'daily');
   const dayNum = Math.floor(new Date(key + 'T00:00:00').getTime() / 864e5);
   setup({ ...cached.lv, daily: true, n: 'D', date: key, world: WORLDS[dayNum % WORLDS.length], dateLabel: d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) });
@@ -108,16 +117,19 @@ function selType(s = sel) {
   if (s.k === 'p') return pockets[s.i];
   const c = cols[s.i]; return c[c.length - 1].t;
 }
+// Boss attacks: frozen tubes and sealed pockets can't be used for a few moves.
+const blocked = (k, i) => !!boss && ((k === 'c' ? boss.frozen[i] : boss.sealed[i]) || 0) > 0;
+const freePocket = () => pockets.findIndex((p, i) => p == null && !blocked('p', i));
 function targetsFor(s) {
   const out = new Set();
-  if (!s) return out;
+  if (!s || blocked(s.k, s.i)) return out;
   const t = selType(s);
   cols.forEach((c, j) => {
-    if (s.k === 'c' && s.i === j) return;
+    if ((s.k === 'c' && s.i === j) || blocked('c', j)) return;
     if (!c.length && s.k === 'c' && group(cols[s.i]) === cols[s.i].length) return;
     if (canDrop(types(c), t, lv.cap, s.k === 'p' && !lv.pocketReturn)) out.add('c' + j);
   });
-  if (s.k === 'c') { const f = pockets.indexOf(null); if (f >= 0) out.add('p' + f); }
+  if (s.k === 'c') { const f = freePocket(); if (f >= 0) out.add('p' + f); }
   return out;
 }
 const pickable = (k, i) => (k === 'c' && cols[i].length) || (k === 'p' && pockets[i] != null);
@@ -128,11 +140,12 @@ function tap(k, i) {
   if (over || busy) return;
   if (!sel) {
     if (!pickable(k, i)) return;
+    if (blocked(k, i)) { nope(k, i, k === 'c' ? '❄ Frozen! It thaws in a few moves' : '🔒 Sealed by the boss!'); return; }
     if (!targetsFor({ k, i }).size) { nope(k, i, 'Nowhere to put this one'); return; }
     sel = { k, i }; sfx('pick'); buzz(8); render(); return;
   }
   if (sel.k === k && sel.i === i) { sel = null; render(); return; }
-  if (k === 'p' && pockets[i] == null && sel.k === 'c') i = pockets.indexOf(null);
+  if (k === 'p' && pockets[i] == null && sel.k === 'c') i = freePocket();
   if (!targetsFor(sel).has(k + i)) {
     if (pickable(k, i)) { sel = null; tap(k, i); return; }
     nope(k, i, k === 'c' ? 'Only the same creature can stack' : 'Pockets are full'); return;
@@ -179,7 +192,7 @@ function targetAt(x, y) {
   if (g) g.style.display = '';
   if (!el) return null;
   let t = { k: el.dataset.k, i: +el.dataset.i };
-  if (t.k === 'p' && sel.k === 'c' && pockets[t.i] != null) { const f = pockets.indexOf(null); if (f >= 0) t = { k: 'p', i: f }; }
+  if (t.k === 'p' && sel.k === 'c' && (pockets[t.i] != null || blocked('p', t.i))) { const f = freePocket(); if (f >= 0) t = { k: 'p', i: f }; }
   return targetsFor(sel).has(t.k + t.i) ? t : null;
 }
 function onUp(e) {
@@ -198,6 +211,15 @@ addEventListener('pointerup', onUp);
 addEventListener('pointercancel', () => { if (drag?.ghost) drag.ghost.remove(); drag = null; sel = null; if (lv) render(); });
 
 // ---------- moves ----------
+function snap() {
+  return JSON.stringify({ cols, pockets, moves, combo, boss: boss && { hp: boss.hp, timer: boss.timer, frozen: boss.frozen, sealed: boss.sealed, due: boss.due }, flips: run ? run.flips : null });
+}
+// called once per move: thaw counters tick down, attack timer ticks
+function bossTick() {
+  if (!boss) return;
+  for (const o of [boss.frozen, boss.sealed]) for (const k in o) if (--o[k] <= 0) delete o[k];
+  if (--boss.timer <= 0) { boss.timer = boss.every; boss.due = true; }
+}
 function doMove(from, to, ghostRect) {
   // where the moving tiles start (for the fly animation)
   const srcEl = elFor(from.k, from.i);
@@ -207,7 +229,7 @@ function doMove(from, to, ghostRect) {
     ? srcTiles.map((_, k) => ({ left: ghostRect.left, top: ghostRect.top + (n - 1 - k) * (ghostRect.height / n) }))
     : srcTiles.map(t => t.getBoundingClientRect());
 
-  history.push(JSON.stringify({ cols, pockets, moves, combo }));
+  history.push(snap());
   if (hintOn) { const h = L1_HINT[moves]; hintOn = !!h && h[0].k === from.k && h[0].i === from.i && h[1].k === to.k && h[1].i === to.i; }
   if (from.k === 'c' && to.k === 'c') {
     const src = cols[from.i], dst = cols[to.i];
@@ -218,6 +240,7 @@ function doMove(from, to, ghostRect) {
     cols[to.i].push({ t: pockets[from.i], h: false }); pockets[from.i] = null;
   }
   moves++; sel = null;
+  bossTick();
   flipFx = [];
   cols.forEach((c, j) => { if (c.length && c[c.length - 1].h) { c[c.length - 1].h = false; flipFx.push(j); } });
   render();
@@ -258,6 +281,7 @@ function clearColumn(j) {
     if (world.id === 'ocean') { const coll = store.get('aq', {}); coll[t] = (coll[t] || 0) + 1; store.set('aq', coll); }
     else { const al = store.get('album', {}); al[world.id] = al[world.id] || {}; al[world.id][t] = (al[world.id][t] || 0) + 1; store.set('album', al); }
     cols[j] = [];
+    if (boss) bossHit();
     busy = false;
     render(); check();
   }, 420);
@@ -280,8 +304,13 @@ const starsFor = m => (m <= lv.par ? 3 : m <= Math.round(lv.par * 1.4) ? 2 : 1);
 function check() {
   const won = pockets.every(p => p == null) && cols.every(c => !c.length);
   if (won) return win();
+  if (boss && boss.due) return bossAttack();
   if (!anyMove()) {
+    if (boss && (Object.keys(boss.frozen).length || Object.keys(boss.sealed).length)) {
+      boss.frozen = {}; boss.sealed = {}; toast('💥 The ice cracks!'); sfx('clear'); render(); return check();
+    }
     over = true; sfx('lose'); buzz(150);
+    if (lv.mode) return modeFail();
     if (onboarding()) {
       showOverlay('🫧', 'Stuck!', 'No worries — rewind as many moves as you like.', [
         ['↶ Rewind (free)', () => { $('overlay').hidden = true; undo(); }],
@@ -303,6 +332,7 @@ function win() {
   over = true;
   const stars = starsFor(moves);
   sfx('win'); buzz([30, 40, 30, 40, 60]); confetti();
+  if (lv.mode) return modeWin();
   let extra = '';
   let chest = false;
   if (lv.daily) {
@@ -349,6 +379,8 @@ function undo() {
   if (!history.length || undos <= 0 || busy) return;
   const s = JSON.parse(history.pop());
   cols = s.cols; pockets = s.pockets; moves = s.moves; combo = s.combo;
+  if (boss && s.boss) Object.assign(boss, s.boss);
+  if (run && s.flips != null) run.flips = s.flips;
   undos--; sel = null; over = false; flipFx = []; hintOn = false; sfx('undo'); render();
 }
 
@@ -403,8 +435,11 @@ function dropIn() {
 function flip(source) {
   if (over || busy) { render(); return; }
   if (!cols.some(c => c.length > 1)) { render(); toast('Nothing to flip'); return; }
-  history.push(JSON.stringify({ cols, pockets, moves, combo }));
+  if (run && run.flips <= 0) { render(); toast('No flips left on this board'); return; }
+  history.push(snap());
+  if (run) run.flips--;
   sel = null; combo = 0; moves++; hintOn = false;
+  bossTick();
   cols = cols.map(c => c.slice().reverse());
   flipFx = [];
   cols.forEach((c, j) => { if (c.length && c[c.length - 1].h) { c[c.length - 1].h = false; flipFx.push(j); } });
@@ -485,6 +520,7 @@ function render() {
       col.appendChild(el);
     });
     if (complete(c)) col.classList.add('done');
+    if (blocked('c', i)) { col.classList.add('frozen'); col.insertAdjacentHTML('beforeend', `<div class="iceBadge">❄ ${boss.frozen[i]}</div>`); }
     if (hint && ((!sel && hint[0].k === 'c' && hint[0].i === i) || (sel && hint[1].k === 'c' && hint[1].i === i))) col.classList.add('hint');
     b.appendChild(col);
   });
@@ -493,6 +529,7 @@ function render() {
     const s = document.createElement('div');
     s.className = 'pocket' + (tg.has('p' + i) ? ' target' : '') + (sel && sel.k === 'p' && sel.i === i ? ' sel' : '') + (!lv.pocketReturn ? ' locked' : '');
     s.dataset.k = 'p'; s.dataset.i = i;
+    if (blocked('p', i)) { s.classList.add('sealed'); s.insertAdjacentHTML('beforeend', `<div class="iceBadge">🔒 ${boss.sealed[i]}</div>`); }
     if (t != null) s.appendChild(tileEl({ t, h: false }));
     if (hint && ((!sel && hint[0].k === 'p' && hint[0].i === i) || (sel && hint[1].k === 'p' && hint[1].i === i))) s.classList.add('hint');
     p.appendChild(s);
@@ -504,10 +541,17 @@ function render() {
   $('undoLeft').textContent = undos === Infinity ? '' : `(${undos})`;
   $('btnUndo').disabled = !history.length || undos <= 0 || over;
   renderStreak();
+  renderModeHud();
 }
 
 function renderStreak() {
   const bar = $('streakBar');
+  bar.hidden = !!boss;
+  if (run) {
+    const icons = Object.entries(run.perks).map(([id, n]) => `<span class="perkChip">${PERKS[id].icon}${n > 1 ? '×' + n : ''}</span>`).join('') || '<span class="perkChip dim">no perks yet</span>';
+    bar.innerHTML = `<span>🎲 ${run.k}/${RUN_LENGTH}</span>${icons}${run.buoy ? `<span class="perkChip">🛟${run.buoy}</span>` : ''}`;
+    return;
+  }
   if (lv.daily) {
     const s = store.get('dailyStreak', 0);
     bar.innerHTML = `<span>📅 Daily streak</span><b>🔥 ${s} day${s === 1 ? '' : 's'}</b>`;
@@ -543,6 +587,8 @@ function showHome() {
   const coll = store.get('aq', {});
   $('hAquaInfo').textContent = `${Object.keys(coll).length}/12`;
   $('logoFish').innerHTML = svgFor('a');
+  $('hBossInfo').textContent = `${store.get('bossBeaten', 0)}/${BOSSES.length}`;
+  $('hRunInfo').textContent = `best ${store.get('runBest', 0)}/${RUN_LENGTH}`;
   $('tMusic').textContent = audio.music ? '🎵 Music on' : '🎵 Music off';
   $('tSound').textContent = audio.sound ? '🔊 Sounds on' : '🔇 Sounds off';
   $('home').hidden = false;
@@ -567,6 +613,7 @@ function showAquarium() {
 
 function openPicker() {
   hideHome();
+  $('pickerTitle').textContent = 'Levels';
   const stars = store.get('stars', {});
   const g = $('levelGrid'); g.innerHTML = '';
   const unlocked = Math.max(1, ...Object.keys(stars).map(Number).map(n => n + 1));
@@ -590,9 +637,205 @@ let toastT;
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 1300); }
 function buzz(p) { try { navigator.vibrate && navigator.vibrate(p); } catch { /* ignore */ } }
 
+// =====================================================================
+// LAB MODE 1 — Boss Battles
+// =====================================================================
+function loadBoss(i) {
+  const base = BOSS_LEVELS[i], b = BOSSES[i];
+  const sets = new Set(base.cols.join('').replace(/\*/g, '')).size;
+  run = null;
+  boss = { bi: i, hp: sets, max: sets, every: b.every, timer: b.every, frozen: {}, sealed: {}, attacks: 0, due: false };
+  setup({ ...base, mode: 'boss', bi: i, n: 'B', world: b.world });
+  $('bossArt').dataset.bi = '';
+  renderModeHud();
+  setTimeout(() => { $('bossBar').classList.add('enter'); sfx('roar'); buzz([40, 40, 80]); }, 50);
+}
+
+function renderModeHud() {
+  const bar = $('bossBar');
+  bar.hidden = !boss;
+  if (!boss) return;
+  const art = $('bossArt');
+  if (art.dataset.bi !== String(boss.bi)) { art.innerHTML = bossSvg(boss.bi); art.dataset.bi = boss.bi; }
+  $('bossName').textContent = BOSSES[boss.bi].name;
+  $('bossHp').innerHTML = Array.from({ length: boss.max }, (_, k) => `<i class="${k < boss.hp ? 'on' : ''}"></i>`).join('');
+  const t = $('bossTimer');
+  t.innerHTML = `<b>${boss.timer}</b><small>moves</small>`;
+  t.classList.toggle('danger', boss.timer <= 1);
+}
+
+function bossHit() {
+  boss.hp = Math.max(0, boss.hp - 1);
+  const art = $('bossArt'), r = art.getBoundingClientRect();
+  art.classList.remove('hurt'); void art.offsetWidth; art.classList.add('hurt');
+  floatText('-1 ❤', r.left + r.width / 2, r.top + r.height / 2);
+  burst(r.left + r.width / 2, r.top + r.height / 2, '#ff5d6e', 18);
+  sfx('hit'); buzz([30, 20, 30]);
+}
+
+function bossAttack() {
+  boss.due = false; boss.attacks++; busy = true; sel = null;
+  const rage = boss.attacks % 3 === 0;
+  setTimeout(() => {
+    const art = $('bossArt');
+    art.classList.remove('attack'); void art.offsetWidth; art.classList.add('attack');
+    sfx('roar'); buzz([60, 30, 60]);
+    const hits = [];
+    for (let n = 0; n < (rage ? 2 : 1); n++) {
+      const colsOk = cols.map((_, i) => i).filter(i => cols[i].length && !boss.frozen[i] && !hits.some(h => h.k === 'c' && h.i === i));
+      const pocketsOk = pockets.map((_, i) => i).filter(i => !boss.sealed[i] && !hits.some(h => h.k === 'p' && h.i === i));
+      if (pocketsOk.length > 1 && (Math.random() < .3 || !colsOk.length)) hits.push({ k: 'p', i: pocketsOk[Math.floor(Math.random() * pocketsOk.length)] });
+      else if (colsOk.length) hits.push({ k: 'c', i: colsOk[Math.floor(Math.random() * colsOk.length)] });
+    }
+    // ice shards fly from the boss to each target
+    const from = art.getBoundingClientRect();
+    hits.forEach(h => {
+      const to = elFor(h.k, h.i).getBoundingClientRect();
+      const shard = document.createElement('div'); shard.className = 'shard'; shard.textContent = h.k === 'c' ? '❄' : '🔒';
+      document.body.appendChild(shard);
+      const x0 = from.left + from.width / 2, y0 = from.top + from.height / 2, x1 = to.left + to.width / 2, y1 = to.top + Math.min(to.height / 2, 60);
+      shard.animate([{ transform: `translate(${x0}px, ${y0}px) scale(.5)` }, { transform: `translate(${(x0 + x1) / 2}px, ${Math.min(y0, y1) - 60}px) scale(1.4) rotate(180deg)` }, { transform: `translate(${x1}px, ${y1}px) scale(1) rotate(360deg)` }],
+        { duration: 480, easing: 'cubic-bezier(.4,.1,.3,1)' }).onfinish = () => shard.remove();
+    });
+    setTimeout(() => {
+      hits.forEach(h => { (h.k === 'c' ? boss.frozen : boss.sealed)[h.i] = 3; });
+      sfx('freeze');
+      toast(rage ? `😡 RAGE! ${BOSSES[boss.bi].name} attacks twice!` : `${BOSSES[boss.bi].name} ${hits[0]?.k === 'p' ? 'sealed a pocket!' : 'froze a tube!'}`);
+      busy = false; render(); check();
+    }, 480);
+  }, 380);
+}
+
+// =====================================================================
+// LAB MODE 2 — Endless Run (roguelite)
+// =====================================================================
+let worker = null, wid = 0;
+const pending = {};
+function genAsync(cfg) {
+  if (!worker) {
+    worker = new Worker('genworker.js', { type: 'module' });
+    worker.onmessage = e => { pending[e.data.id]?.(e.data.lv); delete pending[e.data.id]; };
+  }
+  return new Promise(res => {
+    const id = ++wid; pending[id] = res;
+    worker.postMessage({ id, cfg, salt: Math.floor(Math.random() * 1e9), opts: { parTries: 3, limit: 60000, parLimit: 15000, beamWidth: 400, maxSeeds: 600 } });
+  }).then(lv => lv || genAsync(cfg));
+}
+
+function startRun() {
+  boss = null;
+  run = { k: 1, perks: {}, buoy: 0, flips: 1, next: genAsync(runConfig(1)) };
+  loadRunBoard();
+}
+
+async function loadRunBoard(sameBoard) {
+  hideHome();
+  let base = sameBoard;
+  if (!base) {
+    showOverlay('🌀', `Board ${run.k}`, 'Building your next board…', []);
+    base = await run.next;
+    run.base = base;
+    if (run.k < RUN_LENGTH) run.next = genAsync(runConfig(run.k + 1));   // build the next one while you play
+  }
+  const lvl = applyPerks(base);
+  setup({ ...lvl, mode: 'run', n: 'R', world: WORLDS[(run.k - 1) % WORLDS.length] });
+}
+
+// Perks only ever make a board easier, so a solvable board stays solvable.
+function applyPerks(base) {
+  const p = run.perks, cols = base.cols.map(c => [...c]);
+  for (let b = 0; b < (p.bubble || 0); b++) {
+    const used = new Set(cols.flat().filter(t => t !== '*'));
+    const hasBubble = new Set();
+    const spots = [];
+    cols.forEach((c, i) => c.forEach((t, j) => { if (t !== '*' && !hasBubble.has(t)) spots.push([i, j]); }));
+    if (!spots.length || !used.size) break;
+    const [i, j] = spots[Math.floor(Math.random() * spots.length)];
+    cols[i][j] = '*';
+  }
+  return { ...base, cols: cols.map(c => c.join('')), pockets: base.pockets + (p.pocket || 0), pocketReturn: base.pocketReturn || !!p.key, reveal: base.reveal + (p.eyes || 0) };
+}
+
+function choosePerk() {
+  const opts = pickPerks(run.perks);
+  const box = document.createElement('div'); box.className = 'chestPop';
+  box.innerHTML = `<div class="chestCard perkCard"><b class="perkTitle">Board ${run.k} cleared!</b><small>Pick a perk for the rest of the run</small>` +
+    opts.map(id => `<button class="perkBtn" data-id="${id}"><span class="pi">${PERKS[id].icon}</span><span class="pt"><b>${PERKS[id].name}</b><small>${PERKS[id].text}</small></span></button>`).join('') + '</div>';
+  document.body.appendChild(box);
+  box.querySelectorAll('.perkBtn').forEach(bt => bt.onclick = () => {
+    const id = bt.dataset.id;
+    if (id === 'buoy') run.buoy++;
+    else run.perks[id] = (run.perks[id] || 0) + 1;
+    box.remove(); sfx('chest');
+    run.k++;
+    loadRunBoard();
+  });
+}
+
+// =====================================================================
+// Mode win / fail
+// =====================================================================
+function modeWin() {
+  setTimeout(() => {
+    if (lv.mode === 'boss') {
+      const b = BOSSES[lv.bi];
+      store.set('bossBeaten', Math.max(store.get('bossBeaten', 0), lv.bi + 1));
+      const btns = lv.bi < BOSSES.length - 1 ? [['Next boss ⚔️', () => loadBoss(lv.bi + 1)], ['All bosses', openBossPicker, true]] : [['All bosses', openBossPicker]];
+      showOverlay('🏆', 'Boss defeated!', `You beat ${b.name} in ${moves} moves.`, btns, 0, `${b.world.icon} ${b.world.name} is safe!`);
+      setTimeout(openChest, 900);
+    } else if (run.k >= RUN_LENGTH) {
+      store.set('runBest', RUN_LENGTH);
+      showOverlay('👑', 'Run complete!', `All ${RUN_LENGTH} boards cleared. Legendary!`, [['New run', startRun], ['Home', showHome, true]]);
+      setTimeout(openChest, 900);
+    } else {
+      store.set('runBest', Math.max(store.get('runBest', 0), run.k));
+      choosePerk();
+    }
+    render();
+  }, 700);
+}
+
+function modeFail() {
+  const btns = [];
+  if (undos > 0 && history.length) btns.push([`↶ Undo (${undos} left)`, () => { $('overlay').hidden = true; undo(); }]);
+  if (lv.mode === 'boss') {
+    btns.push(['Try again', () => loadBoss(lv.bi)], ['📱 Flip the board', () => { $('overlay').hidden = true; over = false; flip(); }, true]);
+    showOverlay('💀', 'Defeated!', `${BOSSES[lv.bi].name} wins this round. You took ${boss.max - boss.hp} of ${boss.max} hearts.`, btns);
+  } else if (run.buoy > 0) {
+    btns.push(['🛟 Use life buoy — retry board', () => { run.buoy--; loadRunBoard(run.base); }]);
+    showOverlay('🛟', 'Saved!', 'Your life buoy lets you retry this board.', btns);
+  } else {
+    const best = Math.max(store.get('runBest', 0), run.k - 1);
+    store.set('runBest', best);
+    if (run.flips > 0) btns.push(['📱 Flip the board', () => { $('overlay').hidden = true; over = false; flip(); }, true]);
+    btns.push(['New run', startRun], ['Home', showHome, true]);
+    showOverlay('🌊', 'Run over', `You cleared ${run.k - 1} of ${RUN_LENGTH} boards. Best: ${best}.`, btns);
+  }
+  render();
+}
+
+function openBossPicker() {
+  hideHome(); $('overlay').hidden = true;
+  const beaten = store.get('bossBeaten', 0);
+  $('pickerTitle').textContent = 'Boss Battles';
+  const g = $('levelGrid'); g.innerHTML = '';
+  BOSSES.forEach((b, i) => {
+    const bt = document.createElement('button');
+    bt.className = 'bossCard' + (i < beaten ? ' cleared' : '');
+    bt.style.background = b.world.bg;
+    bt.innerHTML = `<span class="bc">${bossSvg(i)}</span><span class="bt"><b>${b.name}</b><small>${b.world.name} · strikes every ${b.every} moves</small></span><span class="bs">${i < beaten ? '🏆' : i === beaten ? '⚔️' : '🔒'}</span>`;
+    bt.disabled = i > beaten;
+    bt.onclick = () => { $('levelPicker').hidden = true; loadBoss(i); };
+    g.appendChild(bt);
+  });
+  $('levelPicker').hidden = false;
+}
+
 // ---------- buttons ----------
 $('btnUndo').onclick = undo;
 $('btnRestart').onclick = () => {
+  if (lv.mode === 'run') { toast('No restarts in a run — use undo or a flip'); return; }
+  if (lv.mode === 'boss') { loadBoss(lv.bi); return; }
   if (!lv.daily && !onboarding() && moves > 0 && store.get('winStreak', 0) > 0) { store.set('winStreak', 0); toast('Restarted — win streak reset'); }
   lv.daily ? setup(lv) : loadLevel(lv.n);
 };
@@ -602,9 +845,11 @@ $('btnFlip').onclick = async () => {
 };
 $('btnHome').onclick = showHome;
 $('hClose').onclick = hideHome;
-$('hPlay').onclick = () => { hideHome(); startMusic(); if (lv.daily) loadLevel(store.get('current', 1)); };
+$('hPlay').onclick = () => { hideHome(); startMusic(); if (!campaign()) loadLevel(store.get('current', 1)); };
 $('hDaily').onclick = () => { hideHome(); startMusic(); toast('Loading today\'s puzzle…'); setTimeout(loadDaily, 30); };
 $('hAquarium').onclick = showAquarium;
+$('hBoss').onclick = openBossPicker;
+$('hRun').onclick = () => { startMusic(); startRun(); };
 $('hLevels').onclick = openPicker;
 $('aqBack').onclick = () => { closeAquarium(); $('aquarium').hidden = true; showHome(); };
 $('btnClosePicker').onclick = () => { $('levelPicker').hidden = true; };
@@ -616,3 +861,6 @@ addEventListener('pointerdown', () => startMusic(), { once: true });
 if (store.get('mode', 'level') === 'daily' && store.get('dailyLv', {}).date === todayKey()) loadDaily();
 else loadLevel(Math.min(store.get('current', 1), LEVELS.length));
 if (!store.get('seenHome', false)) { store.set('seenHome', true); showHome(); }
+
+// test hook (only with ?debug in the URL)
+if (location.search.includes('debug')) window.__ss = { win: () => { cols = cols.map(() => []); pockets = pockets.map(() => null); render(); check(); }, state: () => ({ boss, run: run && { k: run.k, perks: run.perks, flips: run.flips }, moves }) };

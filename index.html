@@ -20,6 +20,11 @@
 </header>
 
 <div id="streakBar"></div>
+<div id="bossBar" hidden>
+  <div id="bossArt"></div>
+  <div class="bossInfo"><b id="bossName"></b><div id="bossHp"></div></div>
+  <div id="bossTimer"></div>
+</div>
 <div id="progressWrap"><div id="progress"></div></div>
 <div id="tip" hidden></div>
 
@@ -44,6 +49,11 @@
     <button id="hDaily" class="big daily">📅 Daily Puzzle <span id="hDailyInfo"></span></button>
     <button id="hAquarium" class="big aqua">🐠 My Aquarium <span id="hAquaInfo"></span></button>
     <button id="hLevels" class="secondary">All levels</button>
+    <div class="labHead">🧪 Lab — new modes to test</div>
+    <div class="toggles lab">
+      <button id="hBoss" class="lab1">⚔️ Bosses <span id="hBossInfo"></span></button>
+      <button id="hRun" class="lab2">🎲 Run <span id="hRunInfo"></span></button>
+    </div>
     <div class="toggles">
       <button id="tMusic" class="secondary"></button>
       <button id="tSound" class="secondary"></button>
@@ -68,7 +78,7 @@
 
 <div id="levelPicker" class="screen" hidden>
   <div class="card">
-    <h2>Levels</h2>
+    <h2 id="pickerTitle">Levels</h2>
     <div id="levelGrid"></div>
     <button id="btnClosePicker" class="secondary">Close</button>
   </div>
